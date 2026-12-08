@@ -245,6 +245,8 @@ export default function FirmwareClient() {
     company: "",
     message: "",
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   useEffect(() => {
     document.body.style.overflow = isModalOpen ? "hidden" : "unset";
@@ -265,12 +267,14 @@ export default function FirmwareClient() {
 
   const openQuotation = (service: SelectedService) => {
     setSelectedService(service);
+    setSubmitError(null);
     setIsModalOpen(true);
   };
 
   const closeModal = () => {
     setIsModalOpen(false);
     setSelectedService(null);
+    setSubmitError(null);
     setFormData({ name: "", email: "", phone: "", company: "", message: "" });
   };
 
@@ -278,10 +282,32 @@ export default function FirmwareClient() {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    alert(`Thank you for your interest in ${selectedService?.title}! We will contact you soon.`);
-    closeModal();
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'firmware',
+          ...formData,
+          service: selectedService?.title || 'firmware',
+          source: 'firmware-page',
+          meta: { serviceTitle: selectedService?.title || null },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((data as { message?: string }).message || 'Failed to submit inquiry');
+      }
+      closeModal();
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to submit inquiry');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -734,19 +760,26 @@ export default function FirmwareClient() {
                     className="w-full px-3 sm:px-4 py-2 sm:py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-[#1E88E5] focus:border-transparent outline-none resize-none text-sm sm:text-base"
                   />
                 </div>
+                {submitError && (
+                  <p className="text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2">
+                    {submitError}
+                  </p>
+                )}
                 <div className="flex flex-col-reverse sm:flex-row gap-3 pt-2">
                   <button
                     type="button"
                     onClick={closeModal}
-                    className="px-5 py-2.5 sm:px-6 border border-gray-300 rounded-lg text-gray-700 font-medium text-sm sm:text-base hover:bg-gray-50"
+                    disabled={submitting}
+                    className="px-5 py-2.5 sm:px-6 border border-gray-300 rounded-lg text-gray-700 font-medium text-sm sm:text-base hover:bg-gray-50 disabled:opacity-60"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="flex-1 bg-[#0B1C2D] text-white px-5 py-2.5 sm:px-6 rounded-lg font-semibold text-sm sm:text-base hover:bg-[#163554] transition-colors"
+                    disabled={submitting}
+                    className="flex-1 bg-[#0B1C2D] text-white px-5 py-2.5 sm:px-6 rounded-lg font-semibold text-sm sm:text-base hover:bg-[#163554] transition-colors disabled:opacity-60"
                   >
-                    Submit request
+                    {submitting ? 'Submitting...' : 'Submit request'}
                   </button>
                 </div>
               </form>

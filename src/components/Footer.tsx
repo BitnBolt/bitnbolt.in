@@ -40,13 +40,35 @@ export default function Footer() {
     { name: 'Return Policy', href: '/#contact' }
   ];
 
-  const handleSubscribe = (e: React.FormEvent) => {
+  const [subscribeError, setSubscribeError] = useState('');
+  const [subscribing, setSubscribing] = useState(false);
+
+  const handleSubscribe = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email) {
-      // In a real app, you would send this to your backend
+    if (!email) return;
+    setSubscribing(true);
+    setSubscribeError('');
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'newsletter',
+          email,
+          source: 'footer-newsletter',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((data as { message?: string }).message || 'Subscription failed');
+      }
       setIsSubscribed(true);
       setEmail('');
       setTimeout(() => setIsSubscribed(false), 5000);
+    } catch (err) {
+      setSubscribeError(err instanceof Error ? err.message : 'Subscription failed');
+    } finally {
+      setSubscribing(false);
     }
   };
 
@@ -104,17 +126,24 @@ export default function Footer() {
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="Enter your email"
-                className="flex-1 bg-white/5 backdrop-blur-sm text-white border border-white/10 rounded-md px-4 sm:px-6 py-2.5 sm:py-3 text-sm sm:text-base focus:outline-none focus:border-[#1E88E5] focus:bg-white/10 placeholder:text-gray-500 transition-colors"
+                disabled={subscribing}
+                className="flex-1 bg-white/5 backdrop-blur-sm text-white border border-white/10 rounded-md px-4 sm:px-6 py-2.5 sm:py-3 text-sm sm:text-base focus:outline-none focus:border-[#1E88E5] focus:bg-white/10 placeholder:text-gray-500 transition-colors disabled:opacity-60"
                 required
               />
               <button 
                 type="submit"
-                className="bg-[#1E88E5] hover:bg-[#1565C0] text-white font-semibold rounded-md px-5 py-2.5 sm:px-6 sm:py-3 text-sm sm:text-base transition-colors duration-300"
+                disabled={subscribing}
+                className="bg-[#1E88E5] hover:bg-[#1565C0] text-white font-semibold rounded-md px-5 py-2.5 sm:px-6 sm:py-3 text-sm sm:text-base transition-colors duration-300 disabled:opacity-60"
               >
-                Subscribe
+                {subscribing ? 'Subscribing...' : 'Subscribe'}
               </button>
             </form>
           </div>
+          {subscribeError && (
+            <p className="mt-3 sm:mt-4 text-center text-red-300 bg-red-500/10 border border-red-500/20 rounded-md py-2 px-4 text-sm">
+              {subscribeError}
+            </p>
+          )}
           {isSubscribed && (
             <motion.div 
               className="mt-3 sm:mt-4 text-center text-green-400 bg-green-500/10 border border-green-500/20 rounded-md py-2 px-4 text-sm"

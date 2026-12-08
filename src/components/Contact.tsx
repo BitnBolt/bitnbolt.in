@@ -12,6 +12,8 @@ export default function Contact() {
     message: '',
     service: 'general'
   });
+  const [submitting, setSubmitting] = useState(false);
+  const [status, setStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) => {
     setFormData({
@@ -20,10 +22,41 @@ export default function Contact() {
     });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    // Handle form submission here
-    console.log('Form submitted:', formData);
+    setSubmitting(true);
+    setStatus(null);
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'contact',
+          ...formData,
+          source: 'contact-form',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((data as { message?: string }).message || 'Failed to send message');
+      }
+      setStatus({ type: 'success', text: (data as { message?: string }).message || 'Message sent' });
+      setFormData({
+        name: '',
+        email: '',
+        company: '',
+        phone: '',
+        message: '',
+        service: 'general',
+      });
+    } catch (err) {
+      setStatus({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Failed to send message',
+      });
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -149,11 +182,24 @@ export default function Contact() {
                 />
               </div>
 
+              {status && (
+                <p
+                  className={`text-sm rounded-md px-3 py-2 ${
+                    status.type === 'success'
+                      ? 'bg-green-50 text-green-700 border border-green-200'
+                      : 'bg-red-50 text-red-700 border border-red-200'
+                  }`}
+                >
+                  {status.text}
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="w-full bg-[#0B1C2D] text-white py-2.5 sm:py-3 px-6 rounded-md font-semibold text-sm sm:text-base hover:bg-[#163554] transition-colors"
+                disabled={submitting}
+                className="w-full bg-[#0B1C2D] text-white py-2.5 sm:py-3 px-6 rounded-md font-semibold text-sm sm:text-base hover:bg-[#163554] transition-colors disabled:opacity-60"
               >
-                Send Message
+                {submitting ? 'Sending...' : 'Send Message'}
               </button>
             </form>
           </div>
