@@ -5,6 +5,7 @@ import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
 import jwt from 'jsonwebtoken';
 import { sanitizeOrderItemForVendor, vendorIdOfItem } from '@/lib/vendor-pricing-visibility';
+import { restoreVendorOrderStock } from '@/lib/admin-rbac';
 
 export async function GET(
   req: Request,
@@ -157,17 +158,11 @@ export async function PATCH(
       timestamp: new Date(),
     });
 
-    // If order is being cancelled, restore stock
+    // If order is being cancelled, restore stock for this vendor's items only
     if (status === 'cancelled') {
       try {
-        for (const item of order.items) {
-          await Product.findByIdAndUpdate(
-            item.productId,
-            { $inc: { stock: item.quantity } },
-            { new: true }
-          );
-        }
-        console.log(`Stock restored for cancelled order: ${orderId}`);
+        await restoreVendorOrderStock(order.items, String(vendor._id), Product);
+        console.log(`Stock restored for cancelled order (vendor items): ${orderId}`);
       } catch (stockError) {
         console.error('Failed to restore stock for cancelled order:', stockError);
       }

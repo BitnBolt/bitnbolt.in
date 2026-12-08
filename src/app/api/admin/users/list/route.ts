@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import Admin from '@/models/Admin';
+import { canManageUsers } from '@/lib/admin-rbac';
 import { Filter, Document } from 'mongodb';
 import mongoose from 'mongoose';
 
@@ -19,6 +20,13 @@ export async function GET(request: NextRequest) {
     const payload = verifyAdminToken(token);
     if (!payload) {
       return NextResponse.json({ success: false, message: 'Invalid or expired token' }, { status: 401 });
+    }
+
+    if (!canManageUsers(payload)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: manage_users permission required' },
+        { status: 403 }
+      );
     }
 
     await connectDB();

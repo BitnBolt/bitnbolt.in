@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor, { IVendor } from '@/models/Vendor';
 import { verifyAdminToken } from '@/lib/admin-jwt';
+import { canManageVendors } from '@/lib/admin-rbac';
 import type { FilterQuery } from 'mongoose';
 
 export async function GET(request: NextRequest) {
@@ -18,6 +19,13 @@ export async function GET(request: NextRequest) {
     const decoded = await verifyAdminToken(token);
     if (!decoded) {
       return NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 });
+    }
+
+    if (!canManageVendors(decoded)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: manage_vendors permission required' },
+        { status: 403 }
+      );
     }
 
     // Get query parameters

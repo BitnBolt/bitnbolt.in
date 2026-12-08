@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import Admin from '@/models/Admin';
+import { canManagePayments } from '@/lib/admin-rbac';
 
 export async function GET(request: NextRequest) {
   try {
@@ -16,6 +17,13 @@ export async function GET(request: NextRequest) {
     const payload = verifyAdminToken(token);
     if (!payload) {
       return NextResponse.json({ success: false, message: 'Invalid or expired token' }, { status: 401 });
+    }
+
+    if (!canManagePayments(payload)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: manage_payments permission required' },
+        { status: 403 }
+      );
     }
 
     await connectDB();

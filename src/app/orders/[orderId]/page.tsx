@@ -101,6 +101,19 @@ type Order = {
       updatedAt?: Date;
     }>;
   };
+  cancellation?: {
+    reason: string;
+    requestedBy: string;
+    requestedAt: string;
+    status: 'pending' | 'approved' | 'rejected';
+    refundStatus?: string;
+  };
+  return?: {
+    reason: string;
+    requestedAt: string;
+    status: 'pending' | 'approved' | 'rejected';
+    refundStatus?: string;
+  };
   createdAt: Date;
 };
 
@@ -113,6 +126,12 @@ export default function OrderDetailPage() {
   const [order, setOrder] = useState<Order | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionMessage, setActionMessage] = useState<string | null>(null);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [returnReason, setReturnReason] = useState('');
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const [showReturnForm, setShowReturnForm] = useState(false);
   const [trackingData, setTrackingData] = useState<{ status: string; tracking_details: Array<{ status: string; time: string; location: string }> } | null>(null);
   const [loadingTracking, setLoadingTracking] = useState(false);
 
@@ -223,6 +242,72 @@ export default function OrderDetailPage() {
     }
   };
 
+  const canRequestCancel =
+    !!order &&
+    ['pending', 'confirmed', 'processing'].includes(order.status) &&
+    order.cancellation?.status !== 'pending' &&
+    order.cancellation?.status !== 'approved';
+
+  const canRequestReturn =
+    !!order &&
+    order.status === 'delivered' &&
+    order.return?.status !== 'pending' &&
+    order.return?.status !== 'approved';
+
+  const submitCancel = async () => {
+    if (!cancelReason.trim()) {
+      setError('Please enter a cancellation reason');
+      return;
+    }
+    try {
+      setActionLoading(true);
+      setError(null);
+      setActionMessage(null);
+      const res = await fetch(`/api/orders/${orderId}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: cancelReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to cancel order');
+      setOrder(data.order);
+      setActionMessage(data.message || 'Cancellation submitted');
+      setShowCancelForm(false);
+      setCancelReason('');
+    } catch (e: unknown) {
+      setError((e as Error)?.message || 'Failed to cancel order');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const submitReturn = async () => {
+    if (!returnReason.trim()) {
+      setError('Please enter a return reason');
+      return;
+    }
+    try {
+      setActionLoading(true);
+      setError(null);
+      setActionMessage(null);
+      const res = await fetch(`/api/orders/${orderId}/return`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: returnReason.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to request return');
+      setOrder(data.order);
+      setActionMessage(data.message || 'Return request submitted');
+      setShowReturnForm(false);
+      setReturnReason('');
+    } catch (e: unknown) {
+      setError((e as Error)?.message || 'Failed to request return');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
   if (status === 'loading') {
     return (
       <AuthPageShell>
@@ -283,6 +368,12 @@ export default function OrderDetailPage() {
               {getStatusText(order.status)}
             </span>
           </div>
+
+          {actionMessage && (
+            <div className="mb-4 bg-green-50 border border-green-200 text-green-700 px-3 py-2.5 rounded-lg text-sm">
+              {actionMessage}
+            </div>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-8">
             {/* Main Content */}
@@ -432,6 +523,108 @@ export default function OrderDetailPage() {
                   </div>
                 </div>
               </div>
+
+              {(canRequestCancel || canRequestReturn || order.cancellation || order.return) && (
+                <div className="bg-white rounded-lg shadow border border-gray-200 p-4 sm:p-6 space-y-3">
+                  <h2 className="text-base sm:text-lg font-semibold">Order actions</h2>
+
+                  {order.cancellation && (
+                    <div className="text-sm bg-gray-50 rounded-lg p-3">
+                      <p className="font-medium">Cancellation: {order.cancellation.status}</p>
+                      <p className="text-gray-600">{order.cancellation.reason}</p>
+                    </div>
+                  )}
+
+                  {order.return && (
+                    <div className="text-sm bg-gray-50 rounded-lg p-3">
+                      <p className="font-medium">Return: {order.return.status}</p>
+                      <p className="text-gray-600">{order.return.reason}</p>
+                    </div>
+                  )}
+
+                  {canRequestCancel && !showCancelForm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCancelForm(true);
+                        setShowReturnForm(false);
+                      }}
+                      className="w-full px-3 py-2 text-sm border border-red-300 text-red-700 rounded-lg hover:bg-red-50"
+                    >
+                      Cancel order
+                    </button>
+                  )}
+
+                  {showCancelForm && (
+                    <div className="space-y-2">
+                      <textarea
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        placeholder="Why are you cancelling?"
+                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm min-h-[80px]"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={submitCancel}
+                          className="flex-1 px-3 py-2 text-sm bg-red-600 text-white rounded-lg disabled:opacity-50"
+                        >
+                          {actionLoading ? 'Submitting…' : 'Confirm cancel'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowCancelForm(false)}
+                          className="px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {canRequestReturn && !showReturnForm && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowReturnForm(true);
+                        setShowCancelForm(false);
+                      }}
+                      className="w-full px-3 py-2 text-sm border border-gray-300 text-gray-800 rounded-lg hover:bg-gray-50"
+                    >
+                      Request return
+                    </button>
+                  )}
+
+                  {showReturnForm && (
+                    <div className="space-y-2">
+                      <textarea
+                        value={returnReason}
+                        onChange={(e) => setReturnReason(e.target.value)}
+                        placeholder="Why are you returning this order?"
+                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm min-h-[80px]"
+                      />
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={submitReturn}
+                          className="flex-1 px-3 py-2 text-sm bg-gray-900 text-white rounded-lg disabled:opacity-50"
+                        >
+                          {actionLoading ? 'Submitting…' : 'Submit return'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setShowReturnForm(false)}
+                          className="px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Payment Information */}
               <div className="bg-white rounded-lg shadow border border-gray-200 p-4 sm:p-6">

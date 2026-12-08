@@ -6,6 +6,7 @@ import Vendor from '@/models/Vendor';
 import Product from '@/models/Products';
 import Admin from '@/models/Admin';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { canViewAnalytics } from '@/lib/admin-rbac';
 
 type DateRange = {
   start: Date;
@@ -52,6 +53,13 @@ export async function GET(request: NextRequest) {
     const payload = verifyAdminToken(token);
     if (!payload) {
       return NextResponse.json({ success: false, message: 'Invalid or expired token' }, { status: 401 });
+    }
+
+    if (!canViewAnalytics(payload)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: view_analytics permission required' },
+        { status: 403 }
+      );
     }
 
     await connectDB();

@@ -4,6 +4,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import Admin from '@/models/Admin';
+import { canManageOrders } from '@/lib/admin-rbac';
 
 const PAGE_SIZE_DEFAULT = 20;
 
@@ -19,6 +20,13 @@ export async function GET(request: NextRequest) {
     const payload = verifyAdminToken(token);
     if (!payload) {
       return NextResponse.json({ success: false, message: 'Invalid or expired token' }, { status: 401 });
+    }
+
+    if (!canManageOrders(payload)) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden: manage_orders permission required' },
+        { status: 403 }
+      );
     }
 
     await connectDB();
