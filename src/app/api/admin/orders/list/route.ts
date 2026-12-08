@@ -5,6 +5,7 @@ import Order from '@/models/Order';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import Admin from '@/models/Admin';
 import { canManageOrders } from '@/lib/admin-rbac';
+import { expireUnpaidOnlineOrders } from '@/lib/expire-unpaid-orders';
 
 const PAGE_SIZE_DEFAULT = 20;
 
@@ -34,6 +35,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Admin not found' }, { status: 404 });
     }
 
+    // Sweep abandoned online checkouts before listing
+    await expireUnpaidOnlineOrders().catch((err) =>
+      console.error('expireUnpaidOnlineOrders failed:', err)
+    );
+
     const { searchParams } = new URL(request.url);
     const page = parseInt(searchParams.get('page') || '1', 10);
     const limit = parseInt(searchParams.get('limit') || PAGE_SIZE_DEFAULT.toString(), 10);
@@ -41,11 +47,15 @@ export async function GET(request: NextRequest) {
     const vendorId = searchParams.get('vendorId');
     const paymentStatus = searchParams.get('paymentStatus');
     const query = searchParams.get('query');
+    const includeCancelled = searchParams.get('includeCancelled') === '1';
 
     const searchFilters: Record<string, unknown> = {};
 
     if (status) {
       searchFilters.status = status;
+    } else if (!includeCancelled) {
+      // Hide auto-cancelled unpaid checkouts from the default ops view
+      searchFilters.status = { $ne: 'cancelled' };
     }
 
     if (paymentStatus) {

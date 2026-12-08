@@ -37,8 +37,14 @@ export async function GET(request: NextRequest) {
     const auth = await requireAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
 
+    const { expireUnpaidOnlineOrders } = await import('@/lib/expire-unpaid-orders');
+    await expireUnpaidOnlineOrders().catch((err) =>
+      console.error('expireUnpaidOnlineOrders failed:', err)
+    );
+
     const rangeStart = startOfDaysAgo(30);
     const now = new Date();
+    const notCancelled = { status: { $ne: 'cancelled' } };
 
     const [
       totalUsers,
@@ -76,9 +82,14 @@ export async function GET(request: NextRequest) {
           },
         },
       ]),
-      Order.countDocuments(),
+      Order.countDocuments(notCancelled),
       Order.aggregate([
-        { $match: { createdAt: { $gte: rangeStart, $lte: now } } },
+        {
+          $match: {
+            createdAt: { $gte: rangeStart, $lte: now },
+            status: { $ne: 'cancelled' },
+          },
+        },
         {
           $group: {
             _id: null,
@@ -92,6 +103,7 @@ export async function GET(request: NextRequest) {
           $match: {
             createdAt: { $gte: rangeStart, $lte: now },
             'paymentDetails.status': 'paid',
+            status: { $ne: 'cancelled' },
           },
         },
         {
@@ -103,6 +115,7 @@ export async function GET(request: NextRequest) {
         },
       ]),
       Order.aggregate([
+        { $match: { status: { $ne: 'cancelled' } } },
         {
           $group: {
             _id: '$status',
@@ -115,7 +128,7 @@ export async function GET(request: NextRequest) {
       SupportTicket.countDocuments({
         status: { $nin: ['resolved', 'closed'] },
       }),
-      Order.find({})
+      Order.find(notCancelled)
         .sort({ createdAt: -1 })
         .limit(8)
         .select('orderId status orderSummary.totalAmount paymentDetails.status createdAt')

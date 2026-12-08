@@ -31,7 +31,12 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Admin not found' }, { status: 404 });
     }
 
-    const orders = await Order.find({})
+    const { expireUnpaidOnlineOrders } = await import('@/lib/expire-unpaid-orders');
+    await expireUnpaidOnlineOrders().catch((err) =>
+      console.error('expireUnpaidOnlineOrders failed:', err)
+    );
+
+    const orders = await Order.find({ status: { $ne: 'cancelled' } })
       .sort({ createdAt: -1 })
       .limit(50)
       .select('orderId status paymentDetails orderSummary userId createdAt updatedAt')
@@ -40,28 +45,21 @@ export async function GET(request: NextRequest) {
     const summary = orders.reduce(
       (acc, order) => {
         const amount = order.orderSummary?.totalAmount || 0;
-        acc.totalRevenue += amount;
-
-        switch (order.paymentDetails?.status) {
-          case 'paid':
-            acc.successful += amount;
-            break;
-          case 'pending':
-            acc.pending += amount;
-            break;
-          case 'failed':
-            acc.failed += amount;
-            break;
-          case 'refunded':
-            acc.refunded += amount;
-            break;
-          default:
-            break;
+        // Don't inflate "revenue" with unpaid/failed rows — track paid separately
+        if (order.paymentDetails?.status === 'paid') {
+          acc.totalRevenue += amount;
+          acc.successful += amount;
+        } else if (order.paymentDetails?.status === 'pending') {
+          acc.pending += amount;
+        } else if (order.paymentDetails?.status === 'failed') {
+          acc.failed += amount;
+        } else if (order.paymentDetails?.status === 'refunded') {
+          acc.refunded += amount;
         }
 
         if (order.paymentDetails?.method === 'cod') {
           acc.cod += amount;
-        } else {
+        } else if (order.paymentDetails?.status === 'paid') {
           acc.prepaid += amount;
         }
 
