@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Vendor from '@/models/Vendor';
 import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '@/lib/jwt-secret';
 import { sanitizeOrderItemForVendor, vendorIdOfItem } from '@/lib/vendor-pricing-visibility';
 
 export async function GET(req: Request) {
@@ -16,7 +17,7 @@ export async function GET(req: Request) {
 
     let decoded: { email: string; vendorId?: string };
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as {
+      decoded = jwt.verify(token, getJwtSecret()) as {
         email: string;
         vendorId?: string;
       };

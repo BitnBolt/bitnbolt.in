@@ -1,3 +1,4 @@
+import { getJwtSecret } from '@/lib/jwt-secret';
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
@@ -14,7 +15,7 @@ function getVendorFromAuth(req: Request) {
 
   const token = authHeader.substring(7);
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as {
+    const decoded = jwt.verify(token, getJwtSecret()) as {
       email: string;
       vendorId?: string;
     };

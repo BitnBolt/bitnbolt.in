@@ -1,3 +1,4 @@
+import { getJwtSecret } from '@/lib/jwt-secret';
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
@@ -23,7 +24,7 @@ export async function GET(
     // Verify JWT token
     let decoded: { email: string; vendorId?: string };
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { email: string; vendorId?: string };
+      decoded = jwt.verify(token, getJwtSecret()) as { email: string; vendorId?: string };
     } catch (error) {
       return NextResponse.json({ message: 'Invalid token' }, { status: 401 });
     }
@@ -107,7 +108,7 @@ export async function PATCH(
     // Verify JWT token
     let decoded: { email: string; vendorId?: string };
     try {
-      decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key') as { email: string; vendorId?: string };
+      decoded = jwt.verify(token, getJwtSecret()) as { email: string; vendorId?: string };
       console.log('Decoded token in PATCH:', decoded);
     } catch (error) {
       console.error('Token verification error in PATCH:', error);

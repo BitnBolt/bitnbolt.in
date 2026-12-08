@@ -110,6 +110,8 @@ export default function ProductViewPage() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState<boolean>(false);
   const [inCart, setInCart] = useState<boolean>(false);
+  const [inWishlist, setInWishlist] = useState(false);
+  const [wishlistBusy, setWishlistBusy] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -138,6 +140,22 @@ export default function ProductViewPage() {
           setInCart(present);
         } catch {
           /* cart optional while browsing */
+        }
+        if (isAuthenticated) {
+          try {
+            const wishRes = await fetch('/api/wishlist', { signal: controller.signal });
+            if (wishRes.ok) {
+              const wishData = await wishRes.json();
+              const wished = (wishData.items || []).some(
+                (item: { _id?: string }) => String(item._id) === String(data._id)
+              );
+              if (!controller.signal.aborted) setInWishlist(wished);
+            }
+          } catch {
+            /* wishlist optional */
+          }
+        } else {
+          setInWishlist(false);
         }
       } catch (e: unknown) {
         if (controller.signal.aborted || (e as Error)?.name === 'AbortError') return;
@@ -332,6 +350,33 @@ export default function ProductViewPage() {
                     disabled={product.stock <= 0 || adding}
                   >
                     {adding ? 'Adding…' : 'Add to Cart'}
+                  </button>
+                )}
+                {isAuthenticated && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        setWishlistBusy(true);
+                        const res = await fetch('/api/wishlist', {
+                          method: inWishlist ? 'DELETE' : 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ productId: product._id }),
+                        });
+                        if (res.status === 401) {
+                          router.push('/auth/signin');
+                          return;
+                        }
+                        if (!res.ok) return;
+                        setInWishlist(!inWishlist);
+                      } finally {
+                        setWishlistBusy(false);
+                      }
+                    }}
+                    disabled={wishlistBusy}
+                    className="border border-gray-200 text-gray-800 px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg w-full hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    {wishlistBusy ? 'Updating…' : inWishlist ? 'Remove from wishlist' : 'Add to wishlist'}
                   </button>
                 )}
                 <button
