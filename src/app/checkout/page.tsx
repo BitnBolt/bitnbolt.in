@@ -184,8 +184,13 @@ export default function CheckoutPage() {
     }
   };
 
+  const normalizePhone = (value: string) => value.replace(/\D/g, '').slice(0, 10);
+
   const handleAddressChange = (e: React.ChangeEvent<HTMLInputElement>, type: 'shipping' | 'billing') => {
-    const value = e.target.value;
+    let value = e.target.value;
+    if (e.target.name === 'phoneNumber') {
+      value = normalizePhone(value);
+    }
     if (type === 'shipping') {
       setShippingAddress({ ...shippingAddress, [e.target.name]: value });
       
@@ -203,24 +208,41 @@ export default function CheckoutPage() {
       setLoading(true);
       setError(null);
 
+      const shippingPhone = normalizePhone(shippingAddress.phoneNumber);
+
       // Validate required fields
-      if (!shippingAddress.fullName || !shippingAddress.phoneNumber || 
+      if (!shippingAddress.fullName || 
           !shippingAddress.addressLine1 || !shippingAddress.city || 
           !shippingAddress.state || !shippingAddress.pincode) {
         setError('Please fill in all required shipping address fields');
         return;
       }
 
-      if (!useSameAddress && (!billingAddress.fullName || !billingAddress.phoneNumber || 
+      if (shippingPhone.length !== 10) {
+        setError('Please enter a valid 10-digit phone number for delivery');
+        return;
+      }
+
+      if (!useSameAddress && (!billingAddress.fullName || 
           !billingAddress.addressLine1 || !billingAddress.city || 
           !billingAddress.state || !billingAddress.pincode)) {
         setError('Please fill in all required billing address fields');
         return;
       }
 
+      if (!useSameAddress && normalizePhone(billingAddress.phoneNumber).length !== 10) {
+        setError('Please enter a valid 10-digit billing phone number');
+        return;
+      }
+
+      const normalizedShipping = { ...shippingAddress, phoneNumber: shippingPhone };
+      const normalizedBilling = useSameAddress
+        ? normalizedShipping
+        : { ...billingAddress, phoneNumber: normalizePhone(billingAddress.phoneNumber) };
+
       const checkoutData = {
-        shippingAddress,
-        billingAddress: useSameAddress ? shippingAddress : billingAddress,
+        shippingAddress: normalizedShipping,
+        billingAddress: normalizedBilling,
         paymentMethod: payment,
         useSameAddress,
       };
@@ -407,10 +429,15 @@ export default function CheckoutPage() {
                   required 
                 />
                 <input 
-                  name="phoneNumber" 
+                  name="phoneNumber"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel"
+                  maxLength={10}
+                  pattern="[6-9][0-9]{9}"
                   value={shippingAddress.phoneNumber} 
                   onChange={(e) => handleAddressChange(e, 'shipping')} 
-                  placeholder="Phone Number *" 
+                  placeholder="Phone Number * (10 digits)" 
                   className="px-3 sm:px-4 py-2.5 sm:py-3 border border-gray-300 rounded text-sm sm:text-base" 
                   required 
                 />
@@ -488,10 +515,15 @@ export default function CheckoutPage() {
                       required 
                     />
                     <input 
-                      name="phoneNumber" 
+                      name="phoneNumber"
+                      type="tel"
+                      inputMode="numeric"
+                      autoComplete="tel"
+                      maxLength={10}
+                      pattern="[6-9][0-9]{9}"
                       value={billingAddress.phoneNumber} 
                       onChange={(e) => handleAddressChange(e, 'billing')} 
-                      placeholder="Phone Number *" 
+                      placeholder="Phone Number * (10 digits)" 
                       className="px-3 sm:px-4 py-2.5 sm:py-3 border border-gray-300 rounded text-sm sm:text-base" 
                       required 
                     />

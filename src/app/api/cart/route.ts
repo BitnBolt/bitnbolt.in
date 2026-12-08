@@ -38,14 +38,16 @@ export async function GET() {
 
     const items = (user.cart as CartProduct[]) || [];
 
-    // Build quantity map from duplicates in populated array by _id
+    // Build quantity map from duplicates in populated array by _id (one row per product)
     const quantityMap = new Map<string, number>();
+    const uniqueProducts = new Map<string, CartProduct>();
     for (const p of items) {
       const key = String(p._id);
       quantityMap.set(key, (quantityMap.get(key) || 0) + 1);
+      if (!uniqueProducts.has(key)) uniqueProducts.set(key, p);
     }
 
-    const detailed = items.map((p: CartProduct) => ({
+    const detailed = Array.from(uniqueProducts.values()).map((p: CartProduct) => ({
       productId: p._id,
       quantity: quantityMap.get(String(p._id)) || 1,
       product: p,

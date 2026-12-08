@@ -46,6 +46,31 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
+    const normalizePhone = (value: unknown) =>
+      String(value || '').replace(/\D/g, '').slice(-10);
+
+    const shippingPhone = normalizePhone(shippingAddress.phoneNumber);
+    if (shippingPhone.length !== 10) {
+      return NextResponse.json({
+        message: 'A valid 10-digit phone number is required for delivery',
+      }, { status: 400 });
+    }
+    shippingAddress.phoneNumber = shippingPhone;
+
+    const effectiveBilling = useSameAddress ? shippingAddress : billingAddress;
+    if (!effectiveBilling) {
+      return NextResponse.json({
+        message: 'Billing address is required',
+      }, { status: 400 });
+    }
+    const billingPhone = normalizePhone(effectiveBilling.phoneNumber);
+    if (billingPhone.length !== 10) {
+      return NextResponse.json({
+        message: 'A valid 10-digit billing phone number is required',
+      }, { status: 400 });
+    }
+    effectiveBilling.phoneNumber = billingPhone;
+
     await connectDB();
 
     // Get user and cart items
@@ -58,6 +83,12 @@ export async function POST(req: Request) {
 
     if (!user || !user.cart || user.cart.length === 0) {
       return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+    }
+
+    // Keep profile phone in sync for future checkouts (avoid saving populated cart)
+    if (!user.phoneNumber || String(user.phoneNumber).replace(/\D/g, '').slice(-10) !== shippingPhone) {
+      await User.updateOne({ _id: user._id }, { $set: { phoneNumber: shippingPhone } });
+      user.phoneNumber = shippingPhone;
     }
 
     // Consolidate cart items and validate stock
@@ -79,51 +110,43 @@ export async function POST(req: Request) {
 
     const orderItemMap = new Map<string, OrderItemEntry>();
 
-    // Build quantity map from cart values (cart stores product IDs, duplicates represent quantity)
-    const cartProductIds = (user.cartIds || user.cart || []) as Array<string | { _id: string }>;
+    // Cart stores duplicate product ObjectIds as quantity — count once, never re-add in the loop
     const quantityMap = new Map<string, number>();
-    for (const entry of cartProductIds) {
-      const key = typeof entry === 'string' ? entry : entry._id;
+    for (const entry of user.cart as Array<CheckoutProduct | string | { _id: string }>) {
+      const key =
+        typeof entry === 'string'
+          ? entry
+          : String((entry as { _id: string })._id);
       if (!key) continue;
       quantityMap.set(key, (quantityMap.get(key) || 0) + 1);
     }
 
     for (const product of user.cart as CheckoutProduct[]) {
       const productId = String(product._id);
+      if (orderItemMap.has(productId)) continue; // already counted via quantityMap
+
       const cartQuantity = quantityMap.get(productId) || 1;
-      const existing = orderItemMap.get(productId);
-
-      if (existing) {
-        const nextQuantity = existing.orderItem.quantity + cartQuantity;
-        if (product.stock < nextQuantity) {
-          return NextResponse.json({
-            message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
-          }, { status: 400 });
-        }
-        existing.orderItem.quantity = nextQuantity;
-      } else {
-        if (product.stock < cartQuantity) {
-          return NextResponse.json({
-            message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
-          }, { status: 400 });
-        }
-
-        orderItemMap.set(productId, {
-          orderItem: {
-            productId: product._id,
-            vendorId: product.vendorId,
-            quantity: cartQuantity,
-            basePrice: product.basePrice,
-            profitMargin: product.profitMargin,
-            discount: product.discount,
-            finalPrice: product.finalPrice,
-          },
-          productMeta: {
-            name: product.name,
-            stock: product.stock,
-          },
-        });
+      if (product.stock < cartQuantity) {
+        return NextResponse.json({
+          message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
+        }, { status: 400 });
       }
+
+      orderItemMap.set(productId, {
+        orderItem: {
+          productId: product._id,
+          vendorId: product.vendorId,
+          quantity: cartQuantity,
+          basePrice: product.basePrice,
+          profitMargin: product.profitMargin,
+          discount: product.discount,
+          finalPrice: product.finalPrice,
+        },
+        productMeta: {
+          name: product.name,
+          stock: product.stock,
+        },
+      });
     }
 
     const items = Array.from(orderItemMap.values()).map((entry) => entry.orderItem);
@@ -244,7 +267,7 @@ export async function POST(req: Request) {
       userId: user._id,
       items,
       shippingAddress,
-      billingAddress: useSameAddress ? shippingAddress : billingAddress,
+      billingAddress: useSameAddress ? shippingAddress : effectiveBilling,
       paymentDetails: {
         method: paymentMethod,
         status: paymentMethod === 'cod' ? 'pending' : 'pending',
@@ -271,6 +294,30 @@ export async function POST(req: Request) {
 
     await order.save();
 
+    const restoreStock = async () => {
+      for (const item of items) {
+        await Product.findByIdAndUpdate(item.productId, {
+          $inc: { stock: item.quantity },
+        });
+      }
+    };
+
+    const cancelPendingOrder = async (comment: string) => {
+      try {
+        await restoreStock();
+      } catch (stockError) {
+        console.error('Failed to restore stock after payment init failure:', stockError);
+      }
+      order.status = 'cancelled';
+      order.paymentDetails.status = 'failed';
+      order.statusHistory.push({
+        status: 'cancelled',
+        comment,
+        timestamp: new Date(),
+      });
+      await order.save();
+    };
+
     // Decrease stock for all products in the order
     try {
       for (const item of items) {
@@ -282,24 +329,23 @@ export async function POST(req: Request) {
       }
     } catch (stockError) {
       console.error('Failed to update stock:', stockError);
-      // If stock update fails, we should ideally rollback the order
-      // For now, we'll log the error and continue
-      // In production, you might want to implement a more robust rollback mechanism
+      order.status = 'cancelled';
+      order.paymentDetails.status = 'failed';
+      order.statusHistory.push({
+        status: 'cancelled',
+        comment: 'Order cancelled — failed to reserve stock',
+        timestamp: new Date(),
+      });
+      await order.save();
+      return NextResponse.json({
+        message: 'Failed to reserve stock for this order. Please try again.',
+      }, { status: 500 });
     }
 
     // If online payment, create Cashfree order
     if (paymentMethod === 'online') {
       try {
         const cashfree = getCashfreeClient();
-        const customerPhone = String(shippingAddress.phoneNumber || '')
-          .replace(/\D/g, '')
-          .slice(-10);
-
-        if (customerPhone.length !== 10) {
-          return NextResponse.json({
-            message: 'A valid 10-digit phone number is required for online payment',
-          }, { status: 400 });
-        }
 
         const cfOrderResponse = await cashfree.PGCreateOrder({
           order_id: orderId,
@@ -307,7 +353,7 @@ export async function POST(req: Request) {
           order_currency: 'INR',
           customer_details: {
             customer_id: String(user._id),
-            customer_phone: customerPhone,
+            customer_phone: shippingPhone,
             customer_name: shippingAddress.fullName || user.name || undefined,
             customer_email: user.email || undefined,
           },
@@ -322,6 +368,7 @@ export async function POST(req: Request) {
         const paymentSessionId = cfOrder.payment_session_id;
 
         if (!paymentSessionId) {
+          await cancelPendingOrder('Payment session missing — stock restored');
           return NextResponse.json({
             message: 'Failed to create payment session',
           }, { status: 500 });
@@ -364,6 +411,7 @@ export async function POST(req: Request) {
           (paymentError as { response?: { data?: { message?: string } } })?.response?.data?.message ||
           (paymentError as Error)?.message ||
           'Failed to initialise online payment';
+        await cancelPendingOrder(`Cashfree init failed — stock restored: ${message}`);
         reportSystemErrorAsync({
           event: 'api.checkout.cashfree',
           title: 'Cashfree order creation failed',
@@ -375,8 +423,7 @@ export async function POST(req: Request) {
     }
 
     // For COD orders, clear cart and return success
-    user.cart = [];
-    await user.save();
+    await User.updateOne({ _id: user._id }, { $set: { cart: [] } });
 
     notifyAsync({
       domain: 'orders',
