@@ -77,7 +77,11 @@ export async function GET(
 
     try {
       // Get all documents for this shipment
-      const documents = await getShiprocketDocuments(vendorShipment.shiprocketShipmentId, vendorShipment.shiprocketOrderId);
+      const documents = await getShiprocketDocuments(
+        vendorShipment.shiprocketShipmentId,
+        vendorShipment.shiprocketOrderId,
+        vendorShipment.awbCode
+      );
 
       // Prepare response with all available documents
       const response = {

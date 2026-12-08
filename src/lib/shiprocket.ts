@@ -282,9 +282,9 @@ let tokenExpiry: Date | null = null;
 // Get authentication token
 export async function getShiprocketToken(): Promise<string> {
   // Check if we have a valid cached token
-  // if (cachedToken && tokenExpiry && new Date() < tokenExpiry) {
-  //   return cachedToken;
-  // }
+  if (cachedToken && tokenExpiry && new Date() < tokenExpiry) {
+    return cachedToken;
+  }
 
   // Get credentials from environment variables
   const email = process.env.SHIPROCKET_EMAIL;
@@ -428,16 +428,74 @@ export async function addShiprocketPickupLocation(pickupData: {
     });
 
     if (!response.ok) {
-      const errorData = await response.json();
+      const errorData = await response.json().catch(() => ({}));
       throw new Error(`Shiprocket pickup location creation error: ${JSON.stringify(errorData)}`);
     }
-    console.log("Shiprocket pickup location creation response:", await response.json());
-
-    return await response.json();
+    const data: ShiprocketPickupLocationResponse = await response.json();
+    console.log('Shiprocket pickup location creation response:', data);
+    return data;
   } catch (error) {
     console.error('Add pickup location error:', error);
     throw error;
   }
+}
+
+/** Update an existing Shiprocket pickup by pickup_location code. */
+export async function updateShiprocketPickupLocation(pickupData: {
+  pickup_location: string;
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  address_2?: string;
+  city: string;
+  state: string;
+  country: string;
+  pin_code: string;
+}): Promise<ShiprocketPickupLocationResponse> {
+  try {
+    const token = await getShiprocketToken();
+    const response = await fetch('https://apiv2.shiprocket.in/v1/external/settings/company/updatepickup', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(pickupData),
+    });
+
+    if (!response.ok) {
+      // Some accounts only support add; fall back to add (idempotent-ish for same code)
+      const errorData = await response.json().catch(() => ({}));
+      console.warn('Shiprocket update pickup failed, attempting add:', errorData);
+      return addShiprocketPickupLocation(pickupData);
+    }
+
+    return await response.json();
+  } catch (error) {
+    console.error('Update pickup location error:', error);
+    throw error;
+  }
+}
+
+/** Cancel Shiprocket order(s) by Shiprocket order ids. */
+export async function cancelShiprocketOrders(orderIds: Array<string | number>): Promise<Record<string, unknown>> {
+  const token = await getShiprocketToken();
+  const response = await fetch('https://apiv2.shiprocket.in/v1/external/orders/cancel', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ ids: orderIds.map(String) }),
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(`Shiprocket cancel error: ${JSON.stringify(errorData)}`);
+  }
+
+  return response.json();
 }
 
 // Check delivery serviceability and get shipping cost
@@ -612,7 +670,11 @@ export async function printShiprocketManifest(orderIds: string[]): Promise<Shipr
 }
 
 // Get all documents for a shipment (label, invoice, manifest)
-export async function getShiprocketDocuments(shipmentId: string, orderId: string): Promise<{
+export async function getShiprocketDocuments(
+  shipmentId: string,
+  orderId: string,
+  awb?: string
+): Promise<{
   label?: string;
   invoice?: string;
   manifest?: string;
@@ -620,6 +682,9 @@ export async function getShiprocketDocuments(shipmentId: string, orderId: string
 }> {
   try {
     const documents: Record<string, string> = {};
+    if (awb) {
+      documents.awb = awb;
+    }
 
     // Generate label
     try {
@@ -631,7 +696,7 @@ export async function getShiprocketDocuments(shipmentId: string, orderId: string
       console.error('Failed to generate label:', error);
     }
 
-    // Generate invoice
+    // Generate invoice — Shiprocket expects order ids, not shipment ids
     try {
       const invoiceData = await generateShiprocketInvoice(orderId);
       if (invoiceData.is_invoice_created) {

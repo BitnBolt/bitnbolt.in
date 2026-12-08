@@ -80,23 +80,66 @@ export interface IOrder extends mongoose.Document {
         // Multi-vendor shipment support
         vendorShipments?: Array<{
             vendorId: mongoose.Types.ObjectId;
+            warehouseId?: string;
+            provider?: 'shiprocket' | 'delhivery';
             shiprocketOrderId?: string;
             shiprocketShipmentId?: string;
             awbCode?: string;
             courierName?: string;
             courierCompanyId?: string;
             shiprocketStatus?: 'pending' | 'created' | 'shipped' | 'delivered' | 'failed';
+            status?: 'pending' | 'created' | 'pickup_scheduled' | 'in_transit' | 'out_for_delivery' | 'delivered' | 'rto' | 'cancelled' | 'failed';
+            events?: Array<{
+                status: string;
+                activity?: string;
+                location?: string;
+                time?: Date;
+                raw?: Record<string, unknown>;
+            }>;
+            documents?: {
+                label?: string;
+                invoice?: string;
+                manifest?: string;
+            };
             shiprocketResponse?: Record<string, unknown>;
+            createdAt?: Date;
+            updatedAt?: Date;
+        }>;
+        /** Provider-agnostic shipments (preferred). Mirrored with vendorShipments during transition. */
+        shipments?: Array<{
+            vendorId: mongoose.Types.ObjectId;
+            warehouseId?: string;
+            provider: 'shiprocket' | 'delhivery';
+            providerOrderId?: string;
+            providerShipmentId?: string;
+            awb?: string;
+            courierName?: string;
+            courierId?: string;
+            status: 'pending' | 'created' | 'pickup_scheduled' | 'in_transit' | 'out_for_delivery' | 'delivered' | 'rto' | 'cancelled' | 'failed';
+            events?: Array<{
+                status: string;
+                activity?: string;
+                location?: string;
+                time?: Date;
+                raw?: Record<string, unknown>;
+            }>;
+            documents?: {
+                label?: string;
+                invoice?: string;
+                manifest?: string;
+            };
+            providerResponse?: Record<string, unknown>;
             createdAt?: Date;
             updatedAt?: Date;
         }>;
         deliveryCosts?: Array<{
             vendorId: mongoose.Types.ObjectId;
+            provider?: 'shiprocket' | 'delhivery';
             courierName: string;
             rate: number;
             estimatedDays: string;
             codAvailable: boolean;
-            courierId: number;
+            courierId: number | string;
             rating: number;
             deliveryPerformance: number;
             realtimeTracking: string;
@@ -337,6 +380,12 @@ const orderSchema = new mongoose.Schema<IOrder>({
                 ref: 'Vendor',
                 required: true,
             },
+            warehouseId: String,
+            provider: {
+                type: String,
+                enum: ['shiprocket', 'delhivery'],
+                default: 'shiprocket',
+            },
             shiprocketOrderId: String,
             shiprocketShipmentId: String,
             awbCode: String,
@@ -346,6 +395,23 @@ const orderSchema = new mongoose.Schema<IOrder>({
                 type: String,
                 enum: ['pending', 'created', 'shipped', 'delivered', 'failed'],
                 default: 'pending',
+            },
+            status: {
+                type: String,
+                enum: ['pending', 'created', 'pickup_scheduled', 'in_transit', 'out_for_delivery', 'delivered', 'rto', 'cancelled', 'failed'],
+                default: 'pending',
+            },
+            events: [{
+                status: String,
+                activity: String,
+                location: String,
+                time: Date,
+                raw: mongoose.Schema.Types.Mixed,
+            }],
+            documents: {
+                label: String,
+                invoice: String,
+                manifest: String,
             },
             shiprocketResponse: mongoose.Schema.Types.Mixed,
             createdAt: {
@@ -357,16 +423,58 @@ const orderSchema = new mongoose.Schema<IOrder>({
                 default: Date.now,
             },
         }],
+        shipments: [{
+            vendorId: {
+                type: mongoose.Schema.Types.ObjectId,
+                ref: 'Vendor',
+                required: true,
+            },
+            warehouseId: String,
+            provider: {
+                type: String,
+                enum: ['shiprocket', 'delhivery'],
+                required: true,
+            },
+            providerOrderId: String,
+            providerShipmentId: String,
+            awb: String,
+            courierName: String,
+            courierId: String,
+            status: {
+                type: String,
+                enum: ['pending', 'created', 'pickup_scheduled', 'in_transit', 'out_for_delivery', 'delivered', 'rto', 'cancelled', 'failed'],
+                default: 'pending',
+            },
+            events: [{
+                status: String,
+                activity: String,
+                location: String,
+                time: Date,
+                raw: mongoose.Schema.Types.Mixed,
+            }],
+            documents: {
+                label: String,
+                invoice: String,
+                manifest: String,
+            },
+            providerResponse: mongoose.Schema.Types.Mixed,
+            createdAt: { type: Date, default: Date.now },
+            updatedAt: { type: Date, default: Date.now },
+        }],
         deliveryCosts: [{
             vendorId: {
                 type: mongoose.Schema.Types.ObjectId,
                 ref: 'Vendor',
             },
+            provider: {
+                type: String,
+                enum: ['shiprocket', 'delhivery'],
+            },
             courierName: String,
             rate: Number,
             estimatedDays: String,
             codAvailable: Boolean,
-            courierId: Number,
+            courierId: mongoose.Schema.Types.Mixed,
             rating: Number,
             deliveryPerformance: Number,
             realtimeTracking: String,

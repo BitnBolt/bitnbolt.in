@@ -1,5 +1,7 @@
 # Shiprocket Integration Setup
 
+> Prefer the broader guide: [`SHIPPING_SETUP.md`](./SHIPPING_SETUP.md) (Shiprocket + Delhivery, warehouses, webhooks).
+
 This document explains how to configure Shiprocket integration for the BitnBolt platform.
 
 ## Overview

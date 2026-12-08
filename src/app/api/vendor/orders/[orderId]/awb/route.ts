@@ -4,6 +4,7 @@ import Order from '@/models/Order';
 import Vendor from '@/models/Vendor';
 import { generateShiprocketAWB } from '@/lib/shiprocket';
 import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
+import type { DeliveryCostLike, ShipmentRowLike } from '@/lib/shipping';
 
 export async function POST(
   req: NextRequest,
@@ -21,86 +22,135 @@ export async function POST(
     }
 
     const { orderId } = await params;
-    const body = await req.json();
-    const { courierId } = body;
-
-    if (!courierId) {
-      return NextResponse.json({ 
-        message: 'Courier ID is required' 
-      }, { status: 400 });
-    }
+    const body = await req.json().catch(() => ({}));
+    let { courierId } = body as { courierId?: string | number };
 
     await connectDB();
 
-    // Get vendor by email from token
     const vendor = await Vendor.findOne({ email: decoded.email });
     if (!vendor) {
       return NextResponse.json({ message: 'Vendor not found' }, { status: 404 });
     }
 
-    // Get order with populated data
     const order = await Order.findOne({ orderId });
-
     if (!order) {
       return NextResponse.json({ message: 'Order not found' }, { status: 404 });
     }
 
-    // Check if order has items from this vendor
-    const hasVendorItems = order.items.some((item: { vendorId: string }) => 
-      String(item.vendorId) === String(vendor._id)
+    const hasVendorItems = order.items.some(
+      (item: { vendorId: string }) => String(item.vendorId) === String(vendor._id)
     );
-
     if (!hasVendorItems) {
-      return NextResponse.json({ 
-        message: 'No items found for this vendor in this order' 
-      }, { status: 404 });
+      return NextResponse.json(
+        { message: 'No items found for this vendor in this order' },
+        { status: 404 }
+      );
     }
 
-    // Find vendor shipment
+    const shipment =
+      order.deliveryDetails.shipments?.find(
+        (s: ShipmentRowLike) => String(s.vendorId) === String(vendor._id)
+      ) || null;
     const vendorShipment = order.deliveryDetails.vendorShipments?.find(
-      (shipment: { vendorId: string }) => String(shipment.vendorId) === String(vendor._id)
+      (s: ShipmentRowLike) => String(s.vendorId) === String(vendor._id)
     );
 
-    if (!vendorShipment) {
-      return NextResponse.json({ 
-        message: 'Shiprocket shipment not created yet for this vendor' 
-      }, { status: 400 });
+    if (!vendorShipment && !shipment) {
+      return NextResponse.json(
+        { message: 'Shipment not created yet for this vendor' },
+        { status: 400 }
+      );
     }
 
-    // Check if AWB already exists for this vendor
-    if (vendorShipment.awbCode) {
-      return NextResponse.json({ 
-        message: 'AWB already generated for this vendor' 
-      }, { status: 400 });
+    const provider = shipment?.provider || vendorShipment?.provider || 'shiprocket';
+    if (provider === 'delhivery') {
+      return NextResponse.json({
+        success: true,
+        message: 'Delhivery waybill already assigned at create time',
+        awbCode: shipment?.awb || vendorShipment?.awbCode,
+        courierName: 'Delhivery',
+        trackUrl: shipment?.awb
+          ? `https://www.delhivery.com/track/package/${shipment.awb}`
+          : undefined,
+      });
     }
 
-    // Generate AWB
-    const awbResult = await generateShiprocketAWB(
-      vendorShipment.shiprocketShipmentId!,
-      courierId.toString()
-    );
+    if (vendorShipment?.awbCode || shipment?.awb) {
+      return NextResponse.json(
+        { message: 'AWB already generated for this vendor' },
+        { status: 400 }
+      );
+    }
 
-    // Update vendor shipment with AWB details
-    vendorShipment.awbCode = awbResult.response.data.awb_code;
-    vendorShipment.courierName = awbResult.response.data.courier_name;
-    vendorShipment.courierCompanyId = awbResult.response.data.courier_company_id.toString();
-    vendorShipment.shiprocketStatus = 'shipped';
-    vendorShipment.updatedAt = new Date();
+    // Prefer checkout-bound courier when vendor does not override
+    if (!courierId) {
+      const cost = order.deliveryDetails.deliveryCosts?.find(
+        (c: DeliveryCostLike) => String(c.vendorId) === String(vendor._id)
+      );
+      courierId = cost?.courierId || vendorShipment?.courierCompanyId || shipment?.courierId;
+    }
 
-    // Update legacy fields for backward compatibility (use first vendor's AWB)
+    if (!courierId) {
+      return NextResponse.json({ message: 'Courier ID is required' }, { status: 400 });
+    }
+
+    const providerShipmentId =
+      shipment?.providerShipmentId || vendorShipment?.shiprocketShipmentId;
+    if (!providerShipmentId) {
+      return NextResponse.json({ message: 'Missing provider shipment id' }, { status: 400 });
+    }
+
+    const awbResult = await generateShiprocketAWB(providerShipmentId, courierId.toString());
+
+    const awb = awbResult.response.data.awb_code;
+    const courierName = awbResult.response.data.courier_name;
+    const courierCompanyId = awbResult.response.data.courier_company_id.toString();
+
+    if (vendorShipment) {
+      vendorShipment.awbCode = awb;
+      vendorShipment.courierName = courierName;
+      vendorShipment.courierCompanyId = courierCompanyId;
+      vendorShipment.shiprocketStatus = 'shipped';
+      vendorShipment.status = 'in_transit';
+      vendorShipment.updatedAt = new Date();
+    }
+
+    if (shipment) {
+      shipment.awb = awb;
+      shipment.courierName = courierName;
+      shipment.courierId = courierCompanyId;
+      shipment.status = 'in_transit';
+      shipment.updatedAt = new Date();
+    } else {
+      if (!order.deliveryDetails.shipments) order.deliveryDetails.shipments = [];
+      order.deliveryDetails.shipments.push({
+        vendorId: vendor._id,
+        warehouseId: vendorShipment?.warehouseId,
+        provider: 'shiprocket',
+        providerOrderId: vendorShipment?.shiprocketOrderId,
+        providerShipmentId,
+        awb,
+        courierName,
+        courierId: courierCompanyId,
+        status: 'in_transit',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    }
+
     if (!order.deliveryDetails.awbCode) {
-      order.deliveryDetails.awbCode = awbResult.response.data.awb_code;
-      order.deliveryDetails.courierName = awbResult.response.data.courier_name;
-      order.deliveryDetails.courierCompanyId = awbResult.response.data.courier_company_id.toString();
+      order.deliveryDetails.awbCode = awb;
+      order.deliveryDetails.courierName = courierName;
+      order.deliveryDetails.courierCompanyId = courierCompanyId;
       order.deliveryDetails.shiprocketStatus = 'shipped';
+      order.deliveryDetails.trackingId = awb;
     }
-    
-    // Update order status to shipped
+
     order.status = 'shipped';
     order.statusHistory.push({
       status: 'shipped',
-      comment: `AWB generated and order shipped via ${awbResult.response.data.courier_name}`,
-      updatedBy: vendor.businessName,
+      comment: `AWB generated and order shipped via ${courierName}`,
+      updatedBy: vendor.shopName || vendor.seller_name,
       timestamp: new Date(),
     });
 
@@ -109,18 +159,20 @@ export async function POST(
     return NextResponse.json({
       success: true,
       message: 'AWB generated successfully',
-      awbCode: awbResult.response.data.awb_code,
-      courierName: awbResult.response.data.courier_name,
-      courierCompanyId: awbResult.response.data.courier_company_id,
+      awbCode: awb,
+      courierName,
+      courierCompanyId,
       pickupScheduledDate: awbResult.response.data.pickup_scheduled_date,
-      trackUrl: `https://shiprocket.co/tracking/${awbResult.response.data.awb_code}`,
+      trackUrl: `https://shiprocket.co/tracking/${awb}`,
     });
-
   } catch (error) {
     console.error('Generate AWB error:', error);
-    return NextResponse.json({ 
-      message: 'Failed to generate AWB',
-      error: error instanceof Error ? error.message : 'Unknown error'
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        message: 'Failed to generate AWB',
+        error: error instanceof Error ? error.message : 'Unknown error',
+      },
+      { status: 500 }
+    );
   }
 }

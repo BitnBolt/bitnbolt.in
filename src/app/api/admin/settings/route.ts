@@ -47,6 +47,13 @@ export async function GET(request: NextRequest) {
         cashfreeEnvVar: process.env.CASHFREE_ENV || '(unset → sandbox)',
         appUrl: process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || null,
         webhookPath: '/api/payment/webhook/cashfree',
+        shiprocketConfigured: Boolean(
+          process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD
+        ),
+        delhiveryConfigured: Boolean(process.env.DELHIVERY_API_TOKEN),
+        shiprocketWebhookPath: '/api/shipping/webhooks/shiprocket',
+        delhiveryWebhookPath: '/api/shipping/webhooks/delhivery',
+        shippingPollPath: '/api/cron/shipping-poll',
       },
     });
   } catch (error) {

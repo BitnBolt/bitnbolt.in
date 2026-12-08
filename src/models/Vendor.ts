@@ -18,6 +18,28 @@ export interface IVendor extends mongoose.Document {
         country: string;
         landmark?: string;
     };
+    /** Multi-warehouse pickups (preferred). Legacy pickupAddress is mirrored from the default. */
+    warehouses?: Array<{
+        _id?: mongoose.Types.ObjectId | string;
+        label: string;
+        addressType?: 'primary' | 'secondary' | 'warehouse';
+        buildingNumber: string;
+        streetName: string;
+        city: string;
+        state: string;
+        postalCode: string;
+        country: string;
+        landmark?: string;
+        isDefault: boolean;
+        isActive: boolean;
+        providers?: {
+            shiprocket?: { pickupLocationCode?: string; pickupId?: string };
+            delhivery?: { warehouseName?: string; warehouseId?: string };
+        };
+        createdAt?: Date;
+        updatedAt?: Date;
+        toObject?: () => Record<string, unknown>;
+    }>;
     shiprocketPickupId?: string;
     payoutAccount?: {
         accountHolder: string;
@@ -97,6 +119,35 @@ const vendorSchema = new mongoose.Schema<IVendor>({
             default: null,
         },
     },
+    warehouses: [{
+        label: { type: String, required: true },
+        addressType: {
+            type: String,
+            enum: ['primary', 'secondary', 'warehouse'],
+            default: 'warehouse',
+        },
+        buildingNumber: { type: String, required: true },
+        streetName: { type: String, required: true },
+        city: { type: String, required: true },
+        state: { type: String, required: true },
+        postalCode: { type: String, required: true },
+        country: { type: String, required: true },
+        landmark: { type: String },
+        isDefault: { type: Boolean, default: false },
+        isActive: { type: Boolean, default: true },
+        providers: {
+            shiprocket: {
+                pickupLocationCode: String,
+                pickupId: String,
+            },
+            delhivery: {
+                warehouseName: String,
+                warehouseId: String,
+            },
+        },
+        createdAt: { type: Date, default: Date.now },
+        updatedAt: { type: Date, default: Date.now },
+    }],
     shiprocketPickupId: {
         type: String,
         default: null,

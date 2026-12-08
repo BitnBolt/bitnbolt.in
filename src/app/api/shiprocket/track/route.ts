@@ -4,69 +4,100 @@ import type { Session } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
-import { trackShiprocketShipment } from '@/lib/shiprocket';
+import { trackByProvider, type ShippingProvider, type ShipmentRowLike } from '@/lib/shipping';
 
 export async function GET(req: Request) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
-      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-    }
-
     const { searchParams } = new URL(req.url);
     const orderId = searchParams.get('orderId');
     const awbCode = searchParams.get('awbCode');
 
     if (!orderId && !awbCode) {
-      return NextResponse.json({ 
-        message: 'Order ID or AWB code is required' 
-      }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Order ID or AWB code is required' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
 
-    // Get order
     let order;
     if (orderId) {
       order = await Order.findOne({ orderId });
     } else if (awbCode) {
-      order = await Order.findOne({ 'deliveryDetails.awbCode': awbCode });
+      order = await Order.findOne({
+        $or: [
+          { 'deliveryDetails.awbCode': awbCode },
+          { 'deliveryDetails.shipments.awb': awbCode },
+          { 'deliveryDetails.vendorShipments.awbCode': awbCode },
+        ],
+      });
     }
 
     if (!order) {
       return NextResponse.json({ message: 'Order not found' }, { status: 404 });
     }
 
-    // Verify user owns this order (for orderId lookup)
-    if (orderId && String(order.userId) !== session.user.id) {
-      return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
+    // Owner check for orderId; AWB track is public for known AWBs
+    if (orderId) {
+      if (!session?.user?.id || String(order.userId) !== session.user.id) {
+        return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
+      }
     }
 
-    if (!order.deliveryDetails.awbCode) {
-      return NextResponse.json({ 
-        message: 'AWB not generated yet' 
-      }, { status: 400 });
+    const shipment =
+      (awbCode &&
+        (order.deliveryDetails.shipments?.find((s: ShipmentRowLike) => s.awb === awbCode) ||
+          order.deliveryDetails.vendorShipments?.find(
+            (s: ShipmentRowLike) => s.awbCode === awbCode
+          ))) ||
+      order.deliveryDetails.shipments?.[0] ||
+      order.deliveryDetails.vendorShipments?.[0];
+
+    const awb =
+      awbCode ||
+      (shipment as { awb?: string; awbCode?: string } | undefined)?.awb ||
+      (shipment as { awbCode?: string } | undefined)?.awbCode ||
+      order.deliveryDetails.awbCode;
+
+    if (!awb) {
+      return NextResponse.json({ message: 'AWB not generated yet' }, { status: 400 });
     }
 
-    // Get tracking details using the service
-    const trackingData = await trackShiprocketShipment(order.deliveryDetails.awbCode);
+    const provider = ((shipment as { provider?: ShippingProvider } | undefined)?.provider ||
+      (String(order.deliveryDetails.provider || 'shiprocket').toLowerCase().includes('delhivery')
+        ? 'delhivery'
+        : 'shiprocket')) as ShippingProvider;
+
+    const tracking = await trackByProvider(provider, awb);
 
     return NextResponse.json({
       success: true,
-      tracking: trackingData,
+      provider,
+      tracking: {
+        status: tracking.status,
+        tracking_details: tracking.activities.map((a) => ({
+          status: a.status,
+          time: a.time,
+          location: a.location,
+          activity: a.activity,
+        })),
+        raw: tracking.raw,
+      },
       orderId: order.orderId,
-      awbCode: order.deliveryDetails.awbCode,
-      courierName: order.deliveryDetails.courierName,
-      currentStatus: trackingData.tracking_data.shipment_track[0]?.current_status || 'Unknown',
-      trackUrl: trackingData.tracking_data.track_url,
-      etd: trackingData.tracking_data.etd,
+      awbCode: awb,
+      courierName:
+        (shipment as { courierName?: string } | undefined)?.courierName ||
+        order.deliveryDetails.courierName,
+      currentStatus: tracking.status,
+      trackUrl:
+        provider === 'delhivery'
+          ? `https://www.delhivery.com/track/package/${awb}`
+          : `https://shiprocket.co/tracking/${awb}`,
     });
-
   } catch (error) {
     console.error('Tracking error:', error);
-    return NextResponse.json({ 
-      message: 'Failed to get tracking details' 
-    }, { status: 500 });
+    return NextResponse.json({ message: 'Failed to get tracking details' }, { status: 500 });
   }
 }
-

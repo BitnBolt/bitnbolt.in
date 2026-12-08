@@ -77,11 +77,13 @@ export async function POST(
     }
 
     // Use vendor ID as pickup location for unique identification
-    const pickupLocation = String(vendor._id);
+    const pickupLocation =
+      vendor.warehouses?.find((w: { isDefault?: boolean; isActive?: boolean; providers?: { shiprocket?: { pickupLocationCode?: string } } }) => w.isDefault && w.isActive !== false)
+        ?.providers?.shiprocket?.pickupLocationCode || String(vendor._id);
 
     // Prepare shipment data according to Shiprocket API format
     const shipmentData = {
-      order_id: order.orderId,
+      order_id: `${order.orderId}-V${String(vendor._id).slice(-6)}`,
       order_date: order.createdAt.toISOString().split('T')[0] + ' ' + 
                   order.createdAt.toTimeString().split(' ')[0].substring(0, 5),
       pickup_location: pickupLocation,

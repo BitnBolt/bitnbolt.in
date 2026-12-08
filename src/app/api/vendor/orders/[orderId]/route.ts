@@ -164,8 +164,8 @@ export async function PATCH(
         
         if (status === 'confirmed' && !existingVendorShipment) {
       try {
-        // Import the Shiprocket creation logic
-        const { createShiprocketShipment, getShiprocketPickupLocation } = await import('@/lib/shiprocket');
+        const { createShiprocketShipment } = await import('@/lib/shiprocket');
+        const { getDefaultWarehouse } = await import('@/lib/shipping');
         
         // Get order with populated data for Shiprocket
         const populatedOrder = await Order.findOne({ orderId })
@@ -180,16 +180,17 @@ export async function PATCH(
           );
 
           if (vendorItems.length > 0) {
-            // Use vendor ID as pickup location for unique identification
-            const pickupLocation = String(vendor._id);
+            const warehouse = getDefaultWarehouse(vendor);
+            const pickupLocation =
+              warehouse?.providers?.shiprocket?.pickupLocationCode || String(vendor._id);
 
             // Prepare shipment data
             const shipmentData = {
-              order_id: populatedOrder.orderId,
+              order_id: `${populatedOrder.orderId}-V${String(vendor._id).slice(-6)}`,
               order_date: populatedOrder.createdAt.toISOString().split('T')[0] + ' ' + 
                           populatedOrder.createdAt.toTimeString().split(' ')[0].substring(0, 5),
               pickup_location: pickupLocation,
-              comment: `Vendor: ${vendor.businessName}`,
+              comment: `Vendor: ${vendor.shopName || vendor.seller_name}`,
               billing_customer_name: populatedOrder.billingAddress.fullName.split(' ')[0] || populatedOrder.billingAddress.fullName,
               billing_last_name: populatedOrder.billingAddress.fullName.split(' ').slice(1).join(' ') || '',
               billing_address: populatedOrder.billingAddress.addressLine1,
@@ -245,9 +246,12 @@ export async function PATCH(
             // Add vendor shipment to the array
             const vendorShipment = {
               vendorId: vendor._id,
+              warehouseId: warehouse?._id?.toString?.() || warehouse?._id,
+              provider: 'shiprocket' as const,
               shiprocketOrderId: shipmentResult.order_id.toString(),
               shiprocketShipmentId: shipmentResult.shipment_id.toString(),
               shiprocketStatus: 'created' as const,
+              status: 'created' as const,
               shiprocketResponse: shipmentResult,
               createdAt: new Date(),
               updatedAt: new Date(),
@@ -255,11 +259,26 @@ export async function PATCH(
 
             populatedOrder.deliveryDetails.vendorShipments.push(vendorShipment);
 
+            if (!populatedOrder.deliveryDetails.shipments) {
+              populatedOrder.deliveryDetails.shipments = [];
+            }
+            populatedOrder.deliveryDetails.shipments.push({
+              vendorId: vendor._id,
+              warehouseId: vendorShipment.warehouseId,
+              provider: 'shiprocket',
+              providerOrderId: shipmentResult.order_id.toString(),
+              providerShipmentId: shipmentResult.shipment_id.toString(),
+              status: 'created',
+              providerResponse: shipmentResult as unknown as Record<string, unknown>,
+              createdAt: new Date(),
+              updatedAt: new Date(),
+            });
+
             // Update legacy fields for backward compatibility (use first vendor's data)
             if (!populatedOrder.deliveryDetails.shiprocketOrderId) {
               populatedOrder.deliveryDetails.shiprocketOrderId = shipmentResult.order_id.toString();
               populatedOrder.deliveryDetails.shiprocketShipmentId = shipmentResult.shipment_id.toString();
-              populatedOrder.deliveryDetails.provider = 'Shiprocket';
+              populatedOrder.deliveryDetails.provider = 'shiprocket';
               populatedOrder.deliveryDetails.shiprocketStatus = 'created';
             }
             
