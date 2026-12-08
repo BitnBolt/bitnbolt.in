@@ -5,14 +5,7 @@ import Order from '@/models/Order';
 import Admin from '@/models/Admin';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders } from '@/lib/admin-rbac';
-
-function csvEscape(value: unknown): string {
-  const raw = value == null ? '' : String(value);
-  if (/[",\n\r]/.test(raw)) {
-    return `"${raw.replace(/"/g, '""')}"`;
-  }
-  return raw;
-}
+import { csvResponse, toCsv } from '@/lib/csv';
 
 export async function GET(request: NextRequest) {
   try {
@@ -66,52 +59,42 @@ export async function GET(request: NextRequest) {
       .populate('userId', 'name email')
       .lean();
 
-    const header = [
-      'orderId',
-      'status',
-      'paymentMethod',
-      'paymentStatus',
-      'totalAmount',
-      'customerName',
-      'customerEmail',
-      'shippingCity',
-      'shippingState',
-      'itemCount',
-      'createdAt',
-    ];
+    const csv = toCsv(
+      [
+        'orderId',
+        'status',
+        'paymentMethod',
+        'paymentStatus',
+        'totalAmount',
+        'customerName',
+        'customerEmail',
+        'shippingCity',
+        'shippingState',
+        'itemCount',
+        'createdAt',
+      ],
+      orders.map((order) => {
+        const user =
+          order.userId && typeof order.userId === 'object'
+            ? (order.userId as { name?: string; email?: string })
+            : undefined;
+        return [
+          order.orderId,
+          order.status,
+          order.paymentDetails?.method,
+          order.paymentDetails?.status,
+          order.orderSummary?.totalAmount,
+          order.shippingAddress?.fullName || user?.name || '',
+          user?.email || '',
+          order.shippingAddress?.city || '',
+          order.shippingAddress?.state || '',
+          order.items?.length ?? 0,
+          order.createdAt ? new Date(order.createdAt).toISOString() : '',
+        ];
+      })
+    );
 
-    const rows = orders.map((order) => {
-      const user =
-        order.userId && typeof order.userId === 'object'
-          ? (order.userId as { name?: string; email?: string })
-          : undefined;
-      return [
-        order.orderId,
-        order.status,
-        order.paymentDetails?.method,
-        order.paymentDetails?.status,
-        order.orderSummary?.totalAmount,
-        order.shippingAddress?.fullName || user?.name || '',
-        user?.email || '',
-        order.shippingAddress?.city || '',
-        order.shippingAddress?.state || '',
-        order.items?.length ?? 0,
-        order.createdAt ? new Date(order.createdAt).toISOString() : '',
-      ]
-        .map(csvEscape)
-        .join(',');
-    });
-
-    const csv = [header.join(','), ...rows].join('\n');
-    const filename = `orders-${new Date().toISOString().slice(0, 10)}.csv`;
-
-    return new NextResponse(csv, {
-      status: 200,
-      headers: {
-        'Content-Type': 'text/csv; charset=utf-8',
-        'Content-Disposition': `attachment; filename="${filename}"`,
-      },
-    });
+    return csvResponse(csv, `orders-${new Date().toISOString().slice(0, 10)}.csv`);
   } catch (error) {
     console.error('Admin orders export error:', error);
     return NextResponse.json({ success: false, message: 'Failed to export orders' }, { status: 500 });
