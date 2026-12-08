@@ -1,7 +1,12 @@
 import crypto from 'crypto';
 import { Cashfree, CFEnvironment } from 'cashfree-pg';
+import {
+  getEnvCashfreeMode,
+  getPlatformSettings,
+  resolveEffectiveCashfreeMode,
+} from '@/lib/platform-settings';
 
-export function getCashfreeClient() {
+export async function getCashfreeClient() {
   const clientId = process.env.CASHFREE_CLIENT_ID;
   const clientSecret = process.env.CASHFREE_CLIENT_SECRET;
 
@@ -9,16 +14,20 @@ export function getCashfreeClient() {
     throw new Error('Cashfree is not configured');
   }
 
-  const env =
-    process.env.CASHFREE_ENV === 'production'
-      ? CFEnvironment.PRODUCTION
-      : CFEnvironment.SANDBOX;
+  const mode = await getCashfreeMode();
+  const env = mode === 'production' ? CFEnvironment.PRODUCTION : CFEnvironment.SANDBOX;
 
   return new Cashfree(env, clientId, clientSecret);
 }
 
-export function getCashfreeMode(): 'sandbox' | 'production' {
-  return process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
+/** Effective Cashfree mode: admin override wins over CASHFREE_ENV. */
+export async function getCashfreeMode(): Promise<'sandbox' | 'production'> {
+  try {
+    const settings = await getPlatformSettings();
+    return resolveEffectiveCashfreeMode(settings.cashfreeMode);
+  } catch {
+    return getEnvCashfreeMode();
+  }
 }
 
 export function getAppBaseUrl() {

@@ -9,6 +9,7 @@ import Order from '@/models/Order';
 import Vendor from '@/models/Vendor';
 import { getShiprocketDeliveryCost } from '@/lib/shiprocket';
 import { getAppBaseUrl, getCashfreeClient, getCashfreeMode } from '@/lib/cashfree';
+import { getPlatformSettings } from '@/lib/platform-settings';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 import Coupon, { computeCouponDiscount } from '@/models/Coupon';
 import bcrypt from 'bcryptjs';
@@ -49,6 +50,36 @@ export async function POST(req: Request) {
       return NextResponse.json({ 
         message: 'Shipping address and payment method are required' 
       }, { status: 400 });
+    }
+
+    const platform = await getPlatformSettings();
+    if (platform.maintenanceMode) {
+      return NextResponse.json(
+        {
+          message:
+            platform.maintenanceMessage ||
+            'Store is under maintenance. Checkout is temporarily unavailable.',
+        },
+        { status: 503 }
+      );
+    }
+    if (paymentMethod === 'online' && !platform.onlinePaymentEnabled) {
+      return NextResponse.json(
+        { message: 'Online payment is currently disabled' },
+        { status: 400 }
+      );
+    }
+    if (paymentMethod === 'cod' && !platform.codEnabled) {
+      return NextResponse.json(
+        { message: 'Cash on delivery is currently disabled' },
+        { status: 400 }
+      );
+    }
+    if (!session?.user?.id && !platform.guestCheckoutEnabled) {
+      return NextResponse.json(
+        { message: 'Please sign in to checkout' },
+        { status: 401 }
+      );
     }
 
     const normalizePhone = (value: unknown) =>
@@ -468,7 +499,8 @@ export async function POST(req: Request) {
     // If online payment, create Cashfree order
     if (paymentMethod === 'online') {
       try {
-        const cashfree = getCashfreeClient();
+        const cashfree = await getCashfreeClient();
+        const cashfreeMode = await getCashfreeMode();
 
         const cfOrderResponse = await cashfree.PGCreateOrder({
           order_id: orderId,
@@ -524,7 +556,7 @@ export async function POST(req: Request) {
             paymentSessionId,
             orderAmount: cfOrder.order_amount,
             orderCurrency: cfOrder.order_currency || 'INR',
-            mode: getCashfreeMode(),
+            mode: cashfreeMode,
           },
           totalAmount,
         });

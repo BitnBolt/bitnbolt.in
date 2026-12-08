@@ -39,6 +39,11 @@ export default function CheckoutPage() {
   const [couponCode, setCouponCode] = useState('');
   const [couponDiscount, setCouponDiscount] = useState(0);
   const [couponMessage, setCouponMessage] = useState<string | null>(null);
+  const [storeFlags, setStoreFlags] = useState({
+    onlinePaymentEnabled: true,
+    codEnabled: true,
+    guestCheckoutEnabled: true,
+  });
   const isGuest = status === 'unauthenticated';
   const [shippingAddress, setShippingAddress] = useState({
     fullName: '',
@@ -62,6 +67,27 @@ export default function CheckoutPage() {
   });
 
   
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch('/api/settings/public');
+        if (!res.ok) return;
+        const data = await res.json();
+        const s = data.settings || {};
+        const next = {
+          onlinePaymentEnabled: s.onlinePaymentEnabled !== false,
+          codEnabled: s.codEnabled !== false,
+          guestCheckoutEnabled: s.guestCheckoutEnabled !== false,
+        };
+        setStoreFlags(next);
+        if (next.codEnabled) setPayment('cod');
+        else if (next.onlinePaymentEnabled) setPayment('online');
+      } catch {
+        /* keep defaults */
+      }
+    })();
+  }, []);
+
   const calculateDeliveryCost = useCallback(async (pincode: string) => {
     if (!pincode || pincode.length !== 6 || items.length === 0) return;
     
@@ -248,12 +274,25 @@ export default function CheckoutPage() {
         return;
       }
 
+      if (isGuest && !storeFlags.guestCheckoutEnabled) {
+        setError('Guest checkout is disabled. Please sign in to continue.');
+        return;
+      }
+
       if (isGuest) {
         const email = guestEmail.trim();
         if (!email || !email.includes('@')) {
           setError('Please enter a valid email for order updates');
           return;
         }
+      }
+
+      if (
+        (payment === 'cod' && !storeFlags.codEnabled) ||
+        (payment === 'online' && !storeFlags.onlinePaymentEnabled)
+      ) {
+        setError('Selected payment method is currently unavailable');
+        return;
       }
 
       if (!useSameAddress && (!billingAddress.fullName || 
@@ -446,13 +485,27 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            {isGuest && (
+            {isGuest && !storeFlags.guestCheckoutEnabled && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg text-sm">
+                Guest checkout is currently disabled. Please{' '}
+                <button
+                  type="button"
+                  className="underline font-medium"
+                  onClick={() => router.push('/auth/signin')}
+                >
+                  sign in
+                </button>{' '}
+                to place an order.
+              </div>
+            )}
+
+            {isGuest && storeFlags.guestCheckoutEnabled && (
               <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg text-sm">
                 Checking out as a guest. Enter your email below — you can sign in later with the same email to track orders.
               </div>
             )}
 
-            {isGuest && (
+            {isGuest && storeFlags.guestCheckoutEnabled && (
               <div>
                 <h2 className="text-lg sm:text-xl font-bold mb-3 sm:mb-4">Contact email</h2>
                 <input
@@ -649,35 +702,42 @@ export default function CheckoutPage() {
             <div>
               <h2 className="text-lg sm:text-xl font-bold mb-3 sm:mb-4">Payment Method</h2>
               <div className="flex flex-col gap-3 sm:gap-4">
-                <label className="flex items-center gap-3 cursor-pointer p-3 sm:p-4 border border-gray-200 rounded-lg hover:bg-gray-50">
-                  <input 
-                    type="radio" 
-                    name="payment" 
-                    value="cod" 
-                    checked={payment === 'cod'} 
-                    onChange={() => setPayment('cod')} 
-                    className="w-4 h-4" 
-                  />
-                  <div>
-                    <div className="font-medium text-sm sm:text-base">Cash on Delivery (COD)</div>
-                    <div className="text-xs sm:text-sm text-gray-500">Pay when your order is delivered</div>
-                  </div>
-                </label>
+                {storeFlags.codEnabled && (
+                  <label className="flex items-center gap-3 cursor-pointer p-3 sm:p-4 border border-gray-200 rounded-lg hover:bg-gray-50">
+                    <input 
+                      type="radio" 
+                      name="payment" 
+                      value="cod" 
+                      checked={payment === 'cod'} 
+                      onChange={() => setPayment('cod')} 
+                      className="w-4 h-4" 
+                    />
+                    <div>
+                      <div className="font-medium text-sm sm:text-base">Cash on Delivery (COD)</div>
+                      <div className="text-xs sm:text-sm text-gray-500">Pay when your order is delivered</div>
+                    </div>
+                  </label>
+                )}
                 
-                <label className="flex items-center gap-3 cursor-pointer p-3 sm:p-4 border border-gray-200 rounded-lg hover:bg-gray-50">
-                  <input 
-                    type="radio" 
-                    name="payment" 
-                    value="online" 
-                    checked={payment === 'online'} 
-                    onChange={() => setPayment('online')} 
-                    className="w-4 h-4" 
-                  />
-                  <div>
-                    <div className="font-medium text-sm sm:text-base">Online Payment</div>
-                    <div className="text-xs sm:text-sm text-gray-500">Pay securely with Cashfree (Cards, UPI, Net Banking)</div>
-                  </div>
-                </label>
+                {storeFlags.onlinePaymentEnabled && (
+                  <label className="flex items-center gap-3 cursor-pointer p-3 sm:p-4 border border-gray-200 rounded-lg hover:bg-gray-50">
+                    <input 
+                      type="radio" 
+                      name="payment" 
+                      value="online" 
+                      checked={payment === 'online'} 
+                      onChange={() => setPayment('online')} 
+                      className="w-4 h-4" 
+                    />
+                    <div>
+                      <div className="font-medium text-sm sm:text-base">Online Payment</div>
+                      <div className="text-xs sm:text-sm text-gray-500">Pay securely with Cashfree (Cards, UPI, Net Banking)</div>
+                    </div>
+                  </label>
+                )}
+                {!storeFlags.codEnabled && !storeFlags.onlinePaymentEnabled && (
+                  <p className="text-sm text-red-600">No payment methods are available right now.</p>
+                )}
               </div>
             </div>
           </div>

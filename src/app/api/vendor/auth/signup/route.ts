@@ -44,6 +44,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const { getPlatformSettings } = await import('@/lib/platform-settings');
+    const platform = await getPlatformSettings();
+    if (!platform.vendorSignupEnabled) {
+      return NextResponse.json(
+        { success: false, message: 'Vendor registration is temporarily closed' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
 
     // Check if vendor already exists

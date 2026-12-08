@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import { NextAuthProvider } from '@/components/NextAuthProvider'
 import GuestCartSync from '@/components/GuestCartSync'
+import MaintenanceGate from '@/components/MaintenanceGate'
 import { SearchProvider } from '@/components/search/SearchProvider'
 import SearchModal from '@/components/search/SearchModal'
 
@@ -83,8 +84,10 @@ export default function RootLayout({
         <NextAuthProvider>
         <SearchProvider>
         <GuestCartSync />
-        {children}
-        <SearchModal />
+        <MaintenanceGate>
+          {children}
+          <SearchModal />
+        </MaintenanceGate>
         </SearchProvider>
         </NextAuthProvider>
       </body>

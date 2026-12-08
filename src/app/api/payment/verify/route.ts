@@ -77,7 +77,7 @@ export async function POST(req: Request) {
     }
 
     const cashfreeOrderId = order.paymentDetails.cashfreeOrderId || order.orderId;
-    const cashfree = getCashfreeClient();
+    const cashfree = await getCashfreeClient();
 
     const orderResponse = await cashfree.PGFetchOrder(cashfreeOrderId);
     const cfOrder = orderResponse.data;
