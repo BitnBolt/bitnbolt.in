@@ -2,12 +2,14 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
+import PasswordRevealToggle from "@/components/PasswordRevealToggle"
 
 export default function ForgotPasswordForm() {
     const router = useRouter()
     const [email, setEmail] = useState("")
     const [otp, setOtp] = useState("")
     const [newPassword, setNewPassword] = useState("")
+    const [showPassword, setShowPassword] = useState(false)
     const [step, setStep] = useState<"email" | "otp" | "newPassword">("email")
     const [error, setError] = useState("")
     const [loading, setLoading] = useState(false)
@@ -155,15 +157,21 @@ export default function ForgotPasswordForm() {
                         <label htmlFor="newPassword" className="block text-sm font-medium text-gray-700">
                             New Password
                         </label>
-                        <input
-                            type="password"
-                            id="newPassword"
-                            value={newPassword}
-                            onChange={(e) => setNewPassword(e.target.value)}
-                            className="mt-1 block w-full rounded-md border border-gray-300 px-3 py-2"
-                            required
-                            minLength={8}
-                        />
+                        <div className="relative mt-1">
+                            <input
+                                type={showPassword ? "text" : "password"}
+                                id="newPassword"
+                                value={newPassword}
+                                onChange={(e) => setNewPassword(e.target.value)}
+                                className="block w-full rounded-md border border-gray-300 px-3 py-2 pr-10"
+                                required
+                                minLength={8}
+                            />
+                            <PasswordRevealToggle
+                                show={showPassword}
+                                onToggle={() => setShowPassword((v) => !v)}
+                            />
+                        </div>
                     </div>
                     <button
                         type="submit"
