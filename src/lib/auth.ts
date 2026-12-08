@@ -4,10 +4,11 @@ import CredentialsProvider from "next-auth/providers/credentials"
 import { connectDB } from "./db"
 import bcrypt from "bcryptjs"
 import User from "@/models/User"
+import { getJwtSecret } from "./jwt-secret"
 
 export const authOptions: NextAuthOptions = {
     debug: process.env.NODE_ENV === 'development',
-    secret: process.env.JWT_SECRET,
+    secret: getJwtSecret(),
     providers: [
         GoogleProvider({
             clientId: process.env.GOOGLE_CLIENT_ID!,
