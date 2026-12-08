@@ -9,6 +9,7 @@ type BulkRow = {
   name?: string;
   description?: string;
   category?: string;
+  subCategory?: string;
   brand?: string;
   basePrice?: number | string;
   stock?: number | string;

@@ -129,7 +129,9 @@ export async function POST(
         comment: comment.slice(0, 500),
       });
 
-      const refreshed = await Product.findById(product._id).select('rating').lean();
+      const refreshed = (await Product.findById(product._id)
+        .select('rating')
+        .lean()) as { rating?: number } | null;
 
       return NextResponse.json({
         success: true,

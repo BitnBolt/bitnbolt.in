@@ -52,21 +52,21 @@ export async function GET(
     if ('error' in auth && auth.error) return auth.error;
 
     const { ticketId } = await params;
-    const ticket = await SupportTicket.findOne({ ticketId })
+    const ticket = (await SupportTicket.findOne({ ticketId })
       .populate('userId', 'name email phoneNumber')
       .populate('vendorId', 'shopName seller_name email phone')
-      .lean();
+      .lean()) as Record<string, unknown> | null;
     if (!ticket) {
       return NextResponse.json({ success: false, message: 'Ticket not found' }, { status: 404 });
     }
 
-    const user = ticket.userId as unknown as {
+    const user = ticket.userId as {
       _id?: unknown;
       name?: string;
       email?: string;
       phoneNumber?: string;
     } | null;
-    const vendor = ticket.vendorId as unknown as {
+    const vendor = ticket.vendorId as {
       _id?: unknown;
       shopName?: string;
       seller_name?: string;

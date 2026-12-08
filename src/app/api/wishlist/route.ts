@@ -21,7 +21,7 @@ export async function GET() {
         model: Product,
         select: 'name slug images finalPrice stock isPublished isSuspended',
       })
-      .lean();
+      .lean() as { wishlist?: unknown[] } | null;
 
     if (!user) {
       return NextResponse.json({ message: 'User not found' }, { status: 404 });

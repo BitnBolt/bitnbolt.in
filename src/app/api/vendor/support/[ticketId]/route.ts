@@ -35,7 +35,7 @@ export async function GET(
     const { ticketId } = await params;
     const ticket = await SupportTicket.findOne({ ticketId, vendorId: vendor._id })
       .populate('userId', 'name email phoneNumber')
-      .lean();
+      .lean() as { userId?: unknown; [key: string]: unknown } | null;
     if (!ticket) {
       return NextResponse.json({ success: false, message: 'Ticket not found' }, { status: 404 });
     }

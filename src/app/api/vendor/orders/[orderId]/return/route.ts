@@ -51,7 +51,7 @@ export async function PATCH(
     }
 
     const vendorKey = String(vendor._id);
-    const hasVendorItems = order.items.some((item) => String(item.vendorId) === vendorKey);
+    const hasVendorItems = order.items.some((item: { vendorId?: unknown }) => String(item.vendorId) === vendorKey);
     if (!hasVendorItems) {
       return NextResponse.json({ message: 'No items found for this vendor in this order' }, { status: 404 });
     }

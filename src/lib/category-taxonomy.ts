@@ -74,13 +74,21 @@ export async function getCategoryTree(options?: { includeInactive?: boolean }) {
 
   const nodes = new Map<string, CategoryNode>();
   for (const row of rows) {
-    nodes.set(String(row._id), {
-      _id: String(row._id),
-      name: row.name,
-      slug: row.slug,
-      parentId: row.parentId ? String(row.parentId) : null,
-      sortOrder: row.sortOrder ?? 0,
-      isActive: row.isActive !== false,
+    const leanRow = row as unknown as {
+      _id: unknown;
+      name: string;
+      slug: string;
+      parentId: unknown | null;
+      sortOrder?: number;
+      isActive?: boolean;
+    };
+    nodes.set(String(leanRow._id), {
+      _id: String(leanRow._id),
+      name: leanRow.name,
+      slug: leanRow.slug,
+      parentId: leanRow.parentId ? String(leanRow.parentId) : null,
+      sortOrder: leanRow.sortOrder ?? 0,
+      isActive: leanRow.isActive !== false,
       children: [],
     });
   }
@@ -118,7 +126,7 @@ export async function validateCategoryPair(category: string, subCategory?: strin
     name: cat,
     parentId: null,
     isActive: true,
-  }).lean();
+  }).lean() as { _id: unknown; name: string } | null;
 
   if (!parent) {
     return {
@@ -136,7 +144,7 @@ export async function validateCategoryPair(category: string, subCategory?: strin
     name: sub,
     parentId: parent._id,
     isActive: true,
-  }).lean();
+  }).lean() as { name: string } | null;
 
   if (!child) {
     return {

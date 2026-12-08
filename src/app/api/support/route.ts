@@ -114,7 +114,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
     }
 
-    const hasVendor = order.items.some((item) => String(item.vendorId) === vendorId);
+    const hasVendor = order.items.some((item: { vendorId?: unknown }) => String(item.vendorId) === vendorId);
     if (!hasVendor) {
       return NextResponse.json(
         { message: 'Selected vendor is not part of this order' },
