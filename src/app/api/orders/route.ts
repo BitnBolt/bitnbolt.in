@@ -28,7 +28,7 @@ export async function GET(req: Request) {
     // Get orders with pagination
     const orders = await Order.find(query)
       .populate('items.productId', 'name images slug')
-      .populate('items.vendorId', 'businessName seller_name email phone')
+      .populate('items.vendorId', 'shopName businessName seller_name email phone')
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
       .limit(limit);

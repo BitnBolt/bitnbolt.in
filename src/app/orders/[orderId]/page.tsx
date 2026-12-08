@@ -22,7 +22,8 @@ type OrderItem = {
   } | null;
   vendorId: {
     _id: string;
-    businessName: string;
+    shopName?: string;
+    businessName?: string;
     seller_name?: string;
     email: string;
     phone: string;
@@ -132,6 +133,12 @@ export default function OrderDetailPage() {
   const [returnReason, setReturnReason] = useState('');
   const [showCancelForm, setShowCancelForm] = useState(false);
   const [showReturnForm, setShowReturnForm] = useState(false);
+  const [showSupportForm, setShowSupportForm] = useState(false);
+  const [supportVendorId, setSupportVendorId] = useState('');
+  const [supportReason, setSupportReason] = useState('other');
+  const [supportSubject, setSupportSubject] = useState('');
+  const [supportDescription, setSupportDescription] = useState('');
+  const [supportBusy, setSupportBusy] = useState(false);
   const [trackingData, setTrackingData] = useState<{ status: string; tracking_details: Array<{ status: string; time: string; location: string }> } | null>(null);
   const [loadingTracking, setLoadingTracking] = useState(false);
 
@@ -281,6 +288,66 @@ export default function OrderDetailPage() {
     }
   };
 
+  const supportVendors = (() => {
+    if (!order) return [] as Array<{ id: string; label: string }>;
+    const map = new Map<string, string>();
+    for (const item of order.items) {
+      const id = item.vendorId?._id ? String(item.vendorId._id) : '';
+      if (!id) continue;
+      const label =
+        item.vendorId?.shopName ||
+        item.vendorId?.businessName ||
+        item.vendorId?.seller_name ||
+        'Seller';
+      map.set(id, label);
+    }
+    return Array.from(map.entries()).map(([id, label]) => ({ id, label }));
+  })();
+
+  const submitSupport = async () => {
+    if (!order) return;
+    const vendorId = supportVendorId || supportVendors[0]?.id;
+    if (!vendorId) {
+      setActionMessage('No seller found on this order');
+      return;
+    }
+    if (!supportSubject.trim() || supportSubject.trim().length < 3) {
+      setActionMessage('Please enter a short subject');
+      return;
+    }
+    if (!supportDescription.trim() || supportDescription.trim().length < 5) {
+      setActionMessage('Please describe the issue');
+      return;
+    }
+    try {
+      setSupportBusy(true);
+      const res = await fetch('/api/support', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          orderId: order.orderId,
+          vendorId,
+          reason: supportReason,
+          subject: supportSubject.trim(),
+          description: supportDescription.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.ticketId) {
+          router.push(`/support/${data.ticketId}`);
+          return;
+        }
+        throw new Error(data.message || 'Failed to create ticket');
+      }
+      router.push(`/support/${data.ticket.ticketId}`);
+    } catch (err) {
+      setActionMessage(err instanceof Error ? err.message : 'Failed to create ticket');
+    } finally {
+      setSupportBusy(false);
+    }
+  };
+
   const submitReturn = async () => {
     if (!returnReason.trim()) {
       setError('Please enter a return reason');
@@ -402,7 +469,7 @@ export default function OrderDetailPage() {
                         <p className="text-sm text-gray-500 mb-1 sm:mb-2 line-clamp-2">{item.productId?.description || 'Description not available'}</p>
                         <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
                           <span>Qty: {item.quantity}</span>
-                          <span className="truncate">Sold by: {item.vendorId?.businessName || item.vendorId?.seller_name || 'Vendor Unavailable'}</span>
+                          <span className="truncate">Sold by: {item.vendorId?.shopName || item.vendorId?.businessName || item.vendorId?.seller_name || 'Vendor Unavailable'}</span>
                         </div>
                       </div>
                       <div className="text-right shrink-0">
@@ -528,6 +595,83 @@ export default function OrderDetailPage() {
                     <span>₹{order.orderSummary.totalAmount.toFixed(2)}</span>
                   </div>
                 </div>
+              </div>
+
+              <div className="bg-white rounded-lg shadow border border-gray-200 p-4 sm:p-6 space-y-3">
+                <h2 className="text-base sm:text-lg font-semibold">Need help?</h2>
+                <p className="text-sm text-gray-500">
+                  Open a dispute with the seller for wrong/damaged items, delivery issues, or refunds.
+                </p>
+                {!showSupportForm ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowSupportForm(true)}
+                    className="w-full px-3 py-2 text-sm bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                  >
+                    Get help / open ticket
+                  </button>
+                ) : (
+                  <div className="space-y-2">
+                    {supportVendors.length > 1 && (
+                      <select
+                        value={supportVendorId || supportVendors[0]?.id || ''}
+                        onChange={(e) => setSupportVendorId(e.target.value)}
+                        className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                      >
+                        {supportVendors.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <select
+                      value={supportReason}
+                      onChange={(e) => setSupportReason(e.target.value)}
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    >
+                      <option value="wrong_item">Wrong item received</option>
+                      <option value="damaged">Damaged / defective</option>
+                      <option value="not_received">Not received</option>
+                      <option value="quality">Quality issue</option>
+                      <option value="refund">Refund request</option>
+                      <option value="other">Other</option>
+                    </select>
+                    <input
+                      type="text"
+                      value={supportSubject}
+                      onChange={(e) => setSupportSubject(e.target.value)}
+                      placeholder="Subject"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                    />
+                    <textarea
+                      value={supportDescription}
+                      onChange={(e) => setSupportDescription(e.target.value)}
+                      placeholder="Describe the issue"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm min-h-[80px]"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        disabled={supportBusy}
+                        onClick={submitSupport}
+                        className="flex-1 px-3 py-2 text-sm bg-indigo-600 text-white rounded-lg disabled:opacity-50"
+                      >
+                        {supportBusy ? 'Submitting…' : 'Submit ticket'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowSupportForm(false)}
+                        className="px-3 py-2 text-sm border border-gray-200 rounded-lg"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                    <a href="/support" className="block text-xs text-blue-600 hover:underline">
+                      View my tickets
+                    </a>
+                  </div>
+                )}
               </div>
 
               {(canRequestCancel || canRequestReturn || order.cancellation || order.return) && (

@@ -23,7 +23,7 @@ export async function GET(
     // Get order with populated data
     const order = await Order.findOne({ orderId })
       .populate('items.productId', 'name images slug description')
-      .populate('items.vendorId', 'businessName seller_name email phone')
+      .populate('items.vendorId', 'shopName businessName seller_name email phone')
       .populate('userId', 'name email phoneNumber');
 
     if (!order) {

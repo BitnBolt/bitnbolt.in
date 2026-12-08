@@ -185,6 +185,13 @@ export default function Header({ forceWhite = false }: HeaderProps) {
                     >
                       Profile
                     </Link>
+                    <Link
+                      href="/support"
+                      className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
+                      onClick={() => setIsDropdownOpen(false)}
+                    >
+                      Support
+                    </Link>
                     {/* <Link 
                       href="/orders" 
                       className="block px-4 py-2 text-sm text-gray-700 hover:bg-gray-100"
@@ -223,6 +230,11 @@ export default function Header({ forceWhite = false }: HeaderProps) {
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v10a2 2 0 002 2h8a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
                 </svg>
                 <span className="hidden md:block text-sm">Orders</span>
+              </Link>
+            )}
+            {session && (
+              <Link href="/support" className={`hidden md:flex items-center space-x-1 hover:text-blue-500 transition-colors ${isScrolled ? 'text-gray-700' : 'text-white'}`}>
+                <span className="text-sm">Support</span>
               </Link>
             )}
 
@@ -339,6 +351,14 @@ export default function Header({ forceWhite = false }: HeaderProps) {
                     onClick={() => setIsMenuOpen(false)}
                   >
                     Orders
+                  </Link>
+                  <Link
+                    href="/support"
+                    aria-current={isActivePath(pathname, '/support') ? 'page' : undefined}
+                    className={mobileLinkClass('/support')}
+                    onClick={() => setIsMenuOpen(false)}
+                  >
+                    Support
                   </Link>
                 </>
               )}
