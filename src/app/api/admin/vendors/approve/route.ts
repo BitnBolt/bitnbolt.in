@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
 import { verifyAdminToken } from '@/lib/admin-jwt';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
+import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -41,6 +42,16 @@ export async function PUT(request: NextRequest) {
     vendor.approved = approved;
     vendor.updatedAt = new Date();
     await vendor.save();
+
+    auditAsync({
+      admin: actorFromToken(decoded),
+      action: approved ? 'vendor.approve' : 'vendor.reject',
+      resourceType: 'vendor',
+      resourceId: String(vendor._id),
+      summary: `${approved ? 'Approved' : 'Rejected'} vendor ${vendor.shopName || vendor.email}`,
+      meta: { reason: reason || null },
+      request,
+    });
 
     notifyAsync({
       domain: 'vendors',

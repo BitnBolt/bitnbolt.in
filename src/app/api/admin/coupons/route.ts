@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import Coupon from '@/models/Coupon';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { auditAsync } from '@/lib/admin-audit';
 
 async function requireAdmin(request: NextRequest) {
   const token = extractTokenFromHeader(request.headers.get('authorization'));
@@ -46,6 +47,9 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
+    const { admin } = auth as {
+      admin: { _id: { toString(): string }; admin_name?: string; email?: string };
+    };
 
     const body = await request.json();
     const code = typeof body.code === 'string' ? body.code.trim().toUpperCase() : '';
@@ -75,6 +79,16 @@ export async function POST(request: NextRequest) {
       usageLimit,
       expiresAt,
       isActive: body.isActive !== false,
+    });
+
+    auditAsync({
+      admin,
+      action: 'coupon.create',
+      resourceType: 'coupon',
+      resourceId: String(coupon._id),
+      summary: `Created coupon ${code} (${type} ${value})`,
+      meta: { code, type, value, minOrderAmount, maxDiscount, usageLimit },
+      request,
     });
 
     return NextResponse.json({ success: true, coupon }, { status: 201 });

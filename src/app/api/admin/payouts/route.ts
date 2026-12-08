@@ -6,6 +6,7 @@ import Vendor from '@/models/Vendor';
 import Payout from '@/models/Payout';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManagePayments } from '@/lib/admin-rbac';
+import { auditAsync } from '@/lib/admin-audit';
 
 async function requirePaymentsAdmin(request: NextRequest) {
   const token = extractTokenFromHeader(request.headers.get('authorization'));
@@ -130,6 +131,16 @@ export async function POST(request: NextRequest) {
     const populated = await Payout.findById(payout._id)
       .populate('vendorId', 'shopName seller_name email payoutAccount')
       .lean();
+
+    auditAsync({
+      admin,
+      action: 'payout.record',
+      resourceType: 'payout',
+      resourceId: String(payout._id),
+      summary: `Recorded payout ₹${amount} to ${vendor.shopName || vendor.seller_name || vendorId}`,
+      meta: { vendorId, amount, method, utr, paidAt },
+      request,
+    });
 
     return NextResponse.json(
       {

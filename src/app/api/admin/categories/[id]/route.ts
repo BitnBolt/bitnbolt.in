@@ -5,6 +5,7 @@ import Category from '@/models/Category';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageProducts } from '@/lib/admin-rbac';
 import { toCategorySlug } from '@/lib/category-taxonomy';
+import { auditAsync } from '@/lib/admin-audit';
 import mongoose from 'mongoose';
 
 async function requireProductsAdmin(request: NextRequest) {
@@ -39,6 +40,9 @@ export async function PATCH(
   try {
     const auth = await requireProductsAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
+    const { admin } = auth as {
+      admin: { _id: { toString(): string }; admin_name?: string; email?: string };
+    };
 
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -67,6 +71,22 @@ export async function PATCH(
     if (typeof body.isActive === 'boolean') category.isActive = body.isActive;
 
     await category.save();
+
+    auditAsync({
+      admin,
+      action: 'category.update',
+      resourceType: 'category',
+      resourceId: String(category._id),
+      summary: `Updated category ${category.name}`,
+      meta: {
+        name: category.name,
+        slug: category.slug,
+        sortOrder: category.sortOrder,
+        isActive: category.isActive,
+      },
+      request,
+    });
+
     return NextResponse.json({
       success: true,
       category: {
@@ -91,6 +111,9 @@ export async function DELETE(
   try {
     const auth = await requireProductsAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
+    const { admin } = auth as {
+      admin: { _id: { toString(): string }; admin_name?: string; email?: string };
+    };
 
     const { id } = await params;
     if (!mongoose.Types.ObjectId.isValid(id)) {
@@ -113,6 +136,16 @@ export async function DELETE(
     // Soft-delete to avoid breaking product filters that store names
     category.isActive = false;
     await category.save();
+
+    auditAsync({
+      admin,
+      action: 'category.deactivate',
+      resourceType: 'category',
+      resourceId: String(category._id),
+      summary: `Deactivated category ${category.name}`,
+      meta: { name: category.name, slug: category.slug },
+      request,
+    });
 
     return NextResponse.json({ success: true, message: 'Category deactivated' });
   } catch (error) {

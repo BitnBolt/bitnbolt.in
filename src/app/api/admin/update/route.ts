@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import { verifyAdminToken, extractTokenFromHeader } from '@/lib/admin-jwt';
+import { auditAsync } from '@/lib/admin-audit';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -87,6 +88,20 @@ export async function PUT(request: NextRequest) {
     if (isActive !== undefined) adminToUpdate.isActive = isActive;
 
     await adminToUpdate.save();
+
+    auditAsync({
+      admin: currentAdmin,
+      action: 'admin.update',
+      resourceType: 'admin',
+      resourceId: String(adminToUpdate._id),
+      summary: `Updated admin ${adminToUpdate.admin_name} (${adminToUpdate.email})`,
+      meta: {
+        role: adminToUpdate.role,
+        permissions: adminToUpdate.permissions,
+        isActive: adminToUpdate.isActive,
+      },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

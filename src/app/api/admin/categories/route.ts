@@ -5,6 +5,7 @@ import Category from '@/models/Category';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageProducts } from '@/lib/admin-rbac';
 import { getCategoryTree, toCategorySlug } from '@/lib/category-taxonomy';
+import { auditAsync } from '@/lib/admin-audit';
 import mongoose from 'mongoose';
 
 async function requireProductsAdmin(request: NextRequest) {
@@ -49,6 +50,9 @@ export async function POST(request: NextRequest) {
   try {
     const auth = await requireProductsAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
+    const { admin } = auth as {
+      admin: { _id: { toString(): string }; admin_name?: string; email?: string };
+    };
 
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === 'string' ? body.name.trim() : '';
@@ -90,6 +94,16 @@ export async function POST(request: NextRequest) {
       parentId,
       sortOrder,
       isActive: body.isActive !== false,
+    });
+
+    auditAsync({
+      admin,
+      action: 'category.create',
+      resourceType: 'category',
+      resourceId: String(category._id),
+      summary: `Created category ${name}${parentSlug ? ` under ${parentSlug}` : ''}`,
+      meta: { name, slug, parentId: parentId ? String(parentId) : null },
+      request,
     });
 
     return NextResponse.json(

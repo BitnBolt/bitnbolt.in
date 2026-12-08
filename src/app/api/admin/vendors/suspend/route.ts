@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
 import { verifyAdminToken } from '@/lib/admin-jwt';
+import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -45,6 +46,16 @@ export async function PUT(request: NextRequest) {
     }
     vendor.updatedAt = new Date();
     await vendor.save();
+
+    auditAsync({
+      admin: actorFromToken(decoded),
+      action: suspended ? 'vendor.suspend' : 'vendor.activate',
+      resourceType: 'vendor',
+      resourceId: String(vendor._id),
+      summary: `${suspended ? 'Suspended' : 'Activated'} vendor ${vendor.shopName || vendor.email}`,
+      meta: { reason: reason || null },
+      request,
+    });
 
     // TODO: Send email notification to vendor about suspension/activation
     // You can implement email notification here

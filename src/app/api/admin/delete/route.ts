@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import { verifyAdminToken, extractTokenFromHeader } from '@/lib/admin-jwt';
+import { auditAsync } from '@/lib/admin-audit';
 
 export async function DELETE(request: NextRequest) {
   try {
@@ -61,8 +62,21 @@ export async function DELETE(request: NextRequest) {
       );
     }
 
+    const deletedName = adminToDelete.admin_name;
+    const deletedEmail = adminToDelete.email;
+
     // Delete the admin
     await Admin.findByIdAndDelete(adminId);
+
+    auditAsync({
+      admin: currentAdmin,
+      action: 'admin.delete',
+      resourceType: 'admin',
+      resourceId: adminId,
+      summary: `Deleted admin ${deletedName} (${deletedEmail})`,
+      meta: { email: deletedEmail, role: adminToDelete.role },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

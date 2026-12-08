@@ -4,6 +4,7 @@ import Admin from '@/models/Admin';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageSettings } from '@/lib/admin-rbac';
 import { getPlatformSettings, updatePlatformSettings } from '@/lib/platform-settings';
+import { auditAsync } from '@/lib/admin-audit';
 
 async function requireSettingsAdmin(request: NextRequest) {
   const token = extractTokenFromHeader(request.headers.get('authorization'));
@@ -88,6 +89,23 @@ export async function PUT(request: NextRequest) {
         adminName: admin.admin_name || admin.email || 'admin',
       }
     );
+
+    auditAsync({
+      admin,
+      action: 'settings.update',
+      resourceType: 'settings',
+      resourceId: 'default',
+      summary: `Updated platform settings (maintenance=${settings.maintenanceMode}, cashfree=${settings.cashfreeMode})`,
+      meta: {
+        maintenanceMode: settings.maintenanceMode,
+        cashfreeMode: settings.cashfreeMode,
+        onlinePaymentEnabled: settings.onlinePaymentEnabled,
+        codEnabled: settings.codEnabled,
+        guestCheckoutEnabled: settings.guestCheckoutEnabled,
+        vendorSignupEnabled: settings.vendorSignupEnabled,
+      },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

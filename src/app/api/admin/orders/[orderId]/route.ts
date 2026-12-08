@@ -5,6 +5,7 @@ import Product from '@/models/Products';
 import Admin from '@/models/Admin';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders, restoreOrderStock } from '@/lib/admin-rbac';
+import { auditAsync } from '@/lib/admin-audit';
 
 const ALLOWED_STATUSES = [
   'pending',
@@ -78,7 +79,9 @@ export async function PATCH(
   try {
     const auth = await requireOrdersAdmin(request);
     if ('error' in auth && auth.error) return auth.error;
-    const { admin } = auth as { admin: { admin_name?: string; email?: string } };
+    const { admin } = auth as {
+      admin: { _id: { toString(): string }; admin_name?: string; email?: string };
+    };
 
     const { orderId } = await params;
     const body = await request.json();
@@ -236,6 +239,30 @@ export async function PATCH(
     }
 
     await order.save();
+
+    const parts: string[] = [];
+    if (confirmCodPaid) parts.push('confirmed COD paid');
+    if (markRefunded) parts.push('marked refunded');
+    if (cancellationAction) parts.push(`${cancellationAction}d cancellation`);
+    if (returnAction) parts.push(`${returnAction}d return`);
+    if (status) parts.push(`status → ${status}`);
+    auditAsync({
+      admin,
+      action: 'order.update',
+      resourceType: 'order',
+      resourceId: orderId,
+      summary: `Order ${orderId}: ${parts.join(', ') || 'updated'}`,
+      meta: {
+        previousStatus,
+        status: order.status,
+        confirmCodPaid: Boolean(confirmCodPaid),
+        markRefunded: Boolean(markRefunded),
+        cancellationAction: cancellationAction || null,
+        returnAction: returnAction || null,
+        comment: comment || null,
+      },
+      request,
+    });
 
     const refreshed = await Order.findOne({ orderId })
       .populate('items.productId', 'name images slug stock')

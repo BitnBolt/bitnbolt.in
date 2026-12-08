@@ -9,6 +9,7 @@ import {
   validatePricingOrThrow,
 } from '@/lib/product-pricing';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
+import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 
 function canManageProducts(decoded: { role: string; permissions: string[] }) {
   return decoded.role === 'super_admin' || decoded.permissions?.includes('manage_products');
@@ -109,6 +110,21 @@ export async function PUT(request: NextRequest) {
 
     await product.save();
     void syncProductToAlgolia(product);
+
+    auditAsync({
+      admin: actorFromToken(decoded),
+      action: 'product.pricing.update',
+      resourceType: 'product',
+      resourceId: String(product._id),
+      summary: `Updated pricing for ${product.name}`,
+      meta: {
+        profitMargin: product.profitMargin,
+        discount: product.discount,
+        finalPrice: product.finalPrice,
+        isFeatured: product.isFeatured,
+      },
+      request,
+    });
 
     return NextResponse.json({
       success: true,

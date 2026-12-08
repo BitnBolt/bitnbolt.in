@@ -5,6 +5,7 @@ import SupportTicket from '@/models/SupportTicket';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders } from '@/lib/admin-rbac';
 import { serializeTicket } from '@/lib/support-ticket';
+import { auditAsync } from '@/lib/admin-audit';
 import type { TicketStatus } from '@/models/SupportTicket';
 
 const OUTCOMES = ['refund', 'partial_refund', 'replace', 'reject', 'other'] as const;
@@ -161,6 +162,25 @@ export async function PATCH(
     }
 
     await ticket.save();
+
+    const resolved = Boolean(body.resolve === true || body.outcome);
+    auditAsync({
+      admin,
+      action: resolved ? 'support.resolve' : 'support.update',
+      resourceType: 'support_ticket',
+      resourceId: ticket.ticketId,
+      summary: resolved
+        ? `Resolved ticket ${ticket.ticketId} (${ticket.resolution?.outcome || 'other'})`
+        : `Updated ticket ${ticket.ticketId} → ${ticket.status}`,
+      meta: {
+        status: ticket.status,
+        priority: ticket.priority,
+        outcome: ticket.resolution?.outcome || null,
+        replied: Boolean(typeof body.body === 'string' && body.body.trim()),
+      },
+      request,
+    });
+
     return NextResponse.json({
       success: true,
       message: 'Ticket updated',

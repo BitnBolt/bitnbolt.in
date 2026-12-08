@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
+import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 
 function canManageProducts(decoded: { role: string; permissions: string[] }) {
   return decoded.role === 'super_admin' || decoded.permissions?.includes('manage_products');
@@ -58,6 +59,16 @@ export async function PUT(request: NextRequest) {
 
     await product.save();
     void syncProductToAlgolia(product);
+
+    auditAsync({
+      admin: actorFromToken(decoded),
+      action: suspended ? 'product.suspend' : 'product.unsuspend',
+      resourceType: 'product',
+      resourceId: String(product._id),
+      summary: `${suspended ? 'Suspended' : 'Unsuspended'} product ${product.name}`,
+      meta: { reason: suspended ? String(reason || '').trim() : null },
+      request,
+    });
 
     return NextResponse.json({
       success: true,
