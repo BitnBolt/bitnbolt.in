@@ -8,6 +8,7 @@ import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { validatePricingOrThrow } from '@/lib/product-pricing';
 import { sanitizeProductForVendor } from '@/lib/vendor-pricing-visibility';
 import { normalizeOptions, normalizeVariants, sumActiveVariantStock } from '@/lib/product-variants';
+import { validateCategoryPair } from '@/lib/category-taxonomy';
 
 export async function POST(request: NextRequest) {
   try {
@@ -61,6 +62,19 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    const categoryCheck = await validateCategoryPair(
+      productData.category,
+      productData.subCategory
+    );
+    if (!categoryCheck.ok) {
+      return NextResponse.json(
+        { success: false, message: categoryCheck.message },
+        { status: 400 }
+      );
+    }
+    productData.category = categoryCheck.category;
+    productData.subCategory = categoryCheck.subCategory;
 
     if (!productData.brand?.trim()) {
       return NextResponse.json(

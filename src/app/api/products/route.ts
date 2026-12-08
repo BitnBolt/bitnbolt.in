@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
+import { getTopLevelCategoryNames } from '@/lib/category-taxonomy';
 
 export async function GET(req: Request) {
   try {
@@ -66,12 +67,15 @@ export async function GET(req: Request) {
       })
       .lean();
 
+    const categories = await getTopLevelCategoryNames();
+
     return NextResponse.json({
       items,
       page: dealsOnly ? 1 : page,
       pageSize,
       total,
       totalPages: Math.max(1, Math.ceil(total / pageSize)),
+      categories,
     });
   } catch (error: unknown) {
     console.error('GET /api/products error', error);

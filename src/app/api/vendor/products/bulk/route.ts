@@ -88,6 +88,15 @@ export async function POST(request: NextRequest) {
         if (!name || !description || !category || !brand) {
           throw new Error('name, description, category, and brand are required');
         }
+
+        const { validateCategoryPair } = await import('@/lib/category-taxonomy');
+        const categoryCheck = await validateCategoryPair(
+          category,
+          row.subCategory ? String(row.subCategory) : undefined
+        );
+        if (!categoryCheck.ok) {
+          throw new Error(categoryCheck.message);
+        }
         if (!Number.isFinite(basePrice) || basePrice <= 0) {
           throw new Error('basePrice must be greater than 0');
         }
@@ -116,7 +125,8 @@ export async function POST(request: NextRequest) {
         const product = new Product({
           name,
           description,
-          category,
+          category: categoryCheck.category,
+          subCategory: categoryCheck.subCategory,
           brand,
           basePrice,
           stock,

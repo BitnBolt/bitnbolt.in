@@ -73,7 +73,23 @@ export default function Page() {
   const [cartSlugs, setCartSlugs] = useState<Set<string>>(new Set());
 
   const pageSize = 9;
-  const categories = ['All', 'IoT', 'Custom Made', 'Industrial', 'Healthcare'];
+  const [categories, setCategories] = useState<string[]>(['All']);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const res = await fetch('/api/categories?flat=1');
+        const data = await res.json();
+        if (res.ok && Array.isArray(data.categories)) {
+          setCategories(['All', ...data.categories]);
+        } else {
+          setCategories(['All', 'IoT', 'Custom Made', 'Industrial', 'Healthcare']);
+        }
+      } catch {
+        setCategories(['All', 'IoT', 'Custom Made', 'Industrial', 'Healthcare']);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();

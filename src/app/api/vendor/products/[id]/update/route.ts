@@ -8,6 +8,7 @@ import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { validatePricingOrThrow } from '@/lib/product-pricing';
 import { sanitizeProductForVendor } from '@/lib/vendor-pricing-visibility';
 import { normalizeOptions, normalizeVariants, sumActiveVariantStock } from '@/lib/product-variants';
+import { validateCategoryPair } from '@/lib/category-taxonomy';
 
 const VENDOR_LOCKED_FIELDS = [
   'profitMargin',
@@ -72,6 +73,18 @@ export async function PUT(
     }
     if (body.specifications !== undefined) {
       body.specifications = filterKeyValuePairs(body.specifications);
+    }
+
+    if (body.category !== undefined || body.subCategory !== undefined) {
+      const categoryCheck = await validateCategoryPair(
+        body.category ?? product.category,
+        body.subCategory !== undefined ? body.subCategory : product.subCategory
+      );
+      if (!categoryCheck.ok) {
+        return NextResponse.json({ success: false, message: categoryCheck.message }, { status: 400 });
+      }
+      body.category = categoryCheck.category;
+      body.subCategory = categoryCheck.subCategory;
     }
 
     if (body.options !== undefined) {
