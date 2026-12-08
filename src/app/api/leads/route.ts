@@ -34,7 +34,7 @@ export async function POST(req: Request) {
       if (!name) {
         return NextResponse.json({ message: 'Name is required' }, { status: 400 });
       }
-      if (type === 'contact' && !message) {
+      if ((type === 'contact' || type === 'firmware' || type === 'pcb') && !message) {
         return NextResponse.json({ message: 'Message is required' }, { status: 400 });
       }
     }

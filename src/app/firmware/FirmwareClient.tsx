@@ -247,6 +247,7 @@ export default function FirmwareClient() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitSuccess, setSubmitSuccess] = useState<string | null>(null);
 
   useEffect(() => {
     document.body.style.overflow = isModalOpen ? "hidden" : "unset";
@@ -268,6 +269,7 @@ export default function FirmwareClient() {
   const openQuotation = (service: SelectedService) => {
     setSelectedService(service);
     setSubmitError(null);
+    setSubmitSuccess(null);
     setIsModalOpen(true);
   };
 
@@ -303,6 +305,10 @@ export default function FirmwareClient() {
         throw new Error((data as { message?: string }).message || 'Failed to submit inquiry');
       }
       closeModal();
+      setSubmitSuccess(
+        (data as { message?: string }).message ||
+          'Thanks — we received your request and will get back soon.'
+      );
     } catch (err) {
       setSubmitError(err instanceof Error ? err.message : 'Failed to submit inquiry');
     } finally {
@@ -323,6 +329,18 @@ export default function FirmwareClient() {
         {/* Hero */}
         <section className={`relative z-10 ${PAGE_TOP} pb-8 sm:pb-16 lg:pb-20`}>
           <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            {submitSuccess && (
+              <div className="mb-6 flex items-start justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+                <p>{submitSuccess}</p>
+                <button
+                  type="button"
+                  onClick={() => setSubmitSuccess(null)}
+                  className="shrink-0 text-emerald-700 hover:underline"
+                >
+                  Dismiss
+                </button>
+              </div>
+            )}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-12 lg:gap-16 items-center">
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
@@ -748,12 +766,13 @@ export default function FirmwareClient() {
                 ))}
                 <div>
                   <label htmlFor="message" className="block text-sm font-medium text-gray-700 mb-1">
-                    Project details
+                    Project details <span className="text-red-500">*</span>
                   </label>
                   <textarea
                     id="message"
                     name="message"
                     rows={4}
+                    required
                     value={formData.message}
                     onChange={handleInputChange}
                     placeholder="Firmware, dashboards, mobile apps, timeline..."
