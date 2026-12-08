@@ -5,45 +5,44 @@ import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
-import User from '@/models/User';
+import { canAccessOrder, extractGuestToken } from '@/lib/order-access';
 
 export async function POST(req: Request) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
+    const body = await req.json();
+    const { orderId, guestToken: bodyGuestToken } = body as {
+      orderId?: string;
+      guestToken?: string;
+    };
+    const guestToken = extractGuestToken(req, bodyGuestToken);
+
+    if (!session?.user?.id && !guestToken) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json();
-    const { orderId } = body;
-
     if (!orderId) {
-      return NextResponse.json({ 
-        message: 'Order ID is required' 
-      }, { status: 400 });
+      return NextResponse.json({ message: 'Order ID is required' }, { status: 400 });
     }
 
     await connectDB();
 
-    // Get order
     const order = await Order.findOne({ orderId });
     if (!order) {
       return NextResponse.json({ message: 'Order not found' }, { status: 404 });
     }
 
-    // Verify user owns this order
-    if (String(order.userId) !== session.user.id) {
+    if (!canAccessOrder(order, session, guestToken)) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
     }
 
-    // Check if order is still pending (payment not completed)
     if (order.paymentDetails.status !== 'pending') {
-      return NextResponse.json({ 
-        message: 'Order payment status is not pending' 
-      }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Order payment status is not pending' },
+        { status: 400 }
+      );
     }
 
-    // Restore stock for all products / variants in the order
     try {
       const { adjustProductStock } = await import('@/lib/product-variants');
       for (const item of order.items) {
@@ -51,12 +50,9 @@ export async function POST(req: Request) {
       }
     } catch (stockError) {
       console.error('Failed to restore stock:', stockError);
-      return NextResponse.json({ 
-        message: 'Failed to restore stock' 
-      }, { status: 500 });
+      return NextResponse.json({ message: 'Failed to restore stock' }, { status: 500 });
     }
 
-    // Update order status to cancelled
     order.status = 'cancelled';
     order.paymentDetails.status = 'failed';
     order.statusHistory.push({
@@ -72,11 +68,8 @@ export async function POST(req: Request) {
       message: 'Payment failure handled and stock restored',
       orderId: order.orderId,
     });
-
   } catch (error) {
     console.error('Payment failure handling error:', error);
-    return NextResponse.json({ 
-      message: 'Failed to handle payment failure' 
-    }, { status: 500 });
+    return NextResponse.json({ message: 'Failed to handle payment failure' }, { status: 500 });
   }
 }

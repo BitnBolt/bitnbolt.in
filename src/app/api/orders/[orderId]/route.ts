@@ -4,7 +4,7 @@ import type { Session } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
-import Product from '@/models/Products';
+import { canAccessOrder, extractGuestToken } from '@/lib/order-access';
 
 export async function GET(
   req: Request,
@@ -12,7 +12,9 @@ export async function GET(
 ) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
+    const guestToken = extractGuestToken(req);
+
+    if (!session?.user?.id && !guestToken) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
@@ -20,7 +22,6 @@ export async function GET(
 
     await connectDB();
 
-    // Get order with populated data
     const order = await Order.findOne({ orderId })
       .populate('items.productId', 'name images slug description')
       .populate('items.vendorId', 'shopName businessName seller_name email phone')
@@ -30,29 +31,24 @@ export async function GET(
       return NextResponse.json({ message: 'Order not found' }, { status: 404 });
     }
 
-    // Verify user owns this order
-    if (String(order.userId._id) !== session.user.id) {
+    if (!canAccessOrder(order, session, guestToken)) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
     }
 
-    // Debug: Log vendor data to help identify issues
-    console.log('Order items with vendor data:', order.items.map((item: { productId?: { name: string }; vendorId: { businessName: string; seller_name: string } }) => ({
-      productName: item.productId?.name,
-      vendorId: item.vendorId,
-      vendorBusinessName: item.vendorId?.businessName,
-      vendorSellerName: item.vendorId?.seller_name
-    })));
+    const payload = order.toObject();
+    // Never expose guest token in API responses
+    delete (payload as { guestAccessToken?: string }).guestAccessToken;
 
     return NextResponse.json({
       success: true,
-      order,
+      order: payload,
+      access: session?.user?.id ? 'session' : 'guest',
     });
-
   } catch (error) {
     console.error('Get order details error:', error);
-    return NextResponse.json({ 
-      message: 'Failed to fetch order details' 
-    }, { status: 500 });
+    return NextResponse.json(
+      { message: 'Failed to fetch order details' },
+      { status: 500 }
+    );
   }
 }
-

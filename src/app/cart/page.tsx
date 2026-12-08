@@ -139,11 +139,11 @@ export default function CartPage() {
               disabled={items.length === 0}
               className="bg-teal-600 text-white px-6 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg hover:bg-teal-700 transition-colors w-full mt-1 sm:mt-2 disabled:bg-gray-400 disabled:cursor-not-allowed"
             >
-              {isAuthenticated ? 'Proceed to Checkout' : 'Sign in to Checkout'}
+              Proceed to Checkout
             </button>
             {!isAuthenticated && items.length > 0 && (
               <p className="text-xs sm:text-sm text-gray-500 text-center">
-                Your cart is saved on this device. Sign in when you&apos;re ready to checkout.
+                Guest checkout available — cart is saved on this device.
               </p>
             )}
             <div className="bg-blue-50 rounded-lg p-3 sm:p-4 text-xs sm:text-sm text-blue-700">

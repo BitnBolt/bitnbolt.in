@@ -6,6 +6,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import User from '@/models/User';
 import { getCashfreeClient } from '@/lib/cashfree';
+import { canAccessOrder, extractGuestToken } from '@/lib/order-access';
 
 type CashfreePayment = {
   cf_payment_id?: string | number;
@@ -44,17 +45,22 @@ async function markOrderPaid(
 export async function POST(req: Request) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
+    const body = await req.json();
+    const { orderId, guestToken: bodyGuestToken } = body as {
+      orderId?: string;
+      guestToken?: string;
+    };
+    const guestToken = extractGuestToken(req, bodyGuestToken);
+
+    if (!session?.user?.id && !guestToken) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json();
-    const { orderId } = body as { orderId?: string };
-
     if (!orderId) {
-      return NextResponse.json({
-        message: 'Missing required payment verification data',
-      }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Missing required payment verification data' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
@@ -64,7 +70,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ message: 'Order not found' }, { status: 404 });
     }
 
-    if (String(order.userId) !== session.user.id) {
+    if (!canAccessOrder(order, session, guestToken)) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 403 });
     }
 
@@ -83,11 +89,14 @@ export async function POST(req: Request) {
     const cfOrder = orderResponse.data;
 
     if (cfOrder.order_status !== 'PAID') {
-      return NextResponse.json({
-        success: false,
-        message: `Payment not completed yet (status: ${cfOrder.order_status || 'UNKNOWN'})`,
-        orderStatus: cfOrder.order_status,
-      }, { status: 400 });
+      return NextResponse.json(
+        {
+          success: false,
+          message: `Payment not completed yet (status: ${cfOrder.order_status || 'UNKNOWN'})`,
+          orderStatus: cfOrder.order_status,
+        },
+        { status: 400 }
+      );
     }
 
     let paymentId: string | undefined;
@@ -114,7 +123,7 @@ export async function POST(req: Request) {
       paymentId,
     );
 
-    const user = await User.findById(session.user.id);
+    const user = await User.findById(order.userId);
     if (user) {
       user.cart = [];
       await user.save();

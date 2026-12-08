@@ -10,6 +10,7 @@ import CheckoutSkeleton, { OrderSummarySkeleton } from '@/components/skeletons/C
 import { PAGE_TOP } from '@/lib/layout';
 import { clearGuestCart, getGuestCart } from '@/lib/guest-cart';
 import { getCartItems } from '@/lib/client-cart';
+import { getGuestOrderToken, saveGuestOrderToken } from '@/lib/guest-order-access';
 
 type CartItem = {
   productId: string;
@@ -336,7 +337,15 @@ export default function CheckoutPage() {
 
       if (isGuest) {
         clearGuestCart();
+        if (typeof data.guestAccessToken === 'string' && data.guestAccessToken) {
+          saveGuestOrderToken(data.orderId, data.guestAccessToken);
+        }
       }
+
+      const guestTokenForOrder =
+        (typeof data.guestAccessToken === 'string' && data.guestAccessToken) ||
+        getGuestOrderToken(data.orderId) ||
+        undefined;
 
       if (payment === 'online' && data.cashfreeOrder?.paymentSessionId) {
         type CashfreeCheckoutResult = {
@@ -376,7 +385,10 @@ export default function CheckoutPage() {
           const verifyRes = await fetch('/api/payment/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orderId: data.orderId }),
+            body: JSON.stringify({
+              orderId: data.orderId,
+              guestToken: guestTokenForOrder,
+            }),
           });
 
           if (verifyRes.ok) {
@@ -386,7 +398,7 @@ export default function CheckoutPage() {
 
           const verifyData = await verifyRes.json().catch(() => ({}));
           if (verifyData.orderStatus === 'ACTIVE' || verifyData.orderStatus === 'PENDING') {
-            setError('Payment is still processing. Please check your orders page in a moment.');
+            setError('Payment is still processing. Open your order page in a moment to confirm.');
             return;
           }
 
@@ -394,7 +406,10 @@ export default function CheckoutPage() {
             await fetch('/api/payment/failed', {
               method: 'POST',
               headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ orderId: data.orderId }),
+              body: JSON.stringify({
+                orderId: data.orderId,
+                guestToken: guestTokenForOrder,
+              }),
             });
           } catch (error) {
             console.error('Failed to handle payment failure:', error);
@@ -412,20 +427,26 @@ export default function CheckoutPage() {
           const verifyRes = await fetch('/api/payment/verify', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ orderId: data.orderId }),
+            body: JSON.stringify({
+              orderId: data.orderId,
+              guestToken: guestTokenForOrder,
+            }),
           });
 
           const verifyData = await verifyRes.json();
           if (verifyRes.ok) {
             router.push(`/orders/${data.orderId}?success=true`);
           } else if (verifyData.orderStatus === 'ACTIVE' || verifyData.orderStatus === 'PENDING') {
-            setError('Payment is still processing. Please check your orders page in a moment.');
+            setError('Payment is still processing. Open your order page in a moment to confirm.');
           } else {
             try {
               await fetch('/api/payment/failed', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ orderId: data.orderId }),
+                body: JSON.stringify({
+                  orderId: data.orderId,
+                  guestToken: guestTokenForOrder,
+                }),
               });
             } catch (error) {
               console.error('Failed to handle payment verification failure:', error);
@@ -433,12 +454,8 @@ export default function CheckoutPage() {
             setError(verifyData.message || 'Payment verification failed. Stock has been restored.');
           }
         }
-      } else if (isGuest) {
-        setError(null);
-        alert(`Order ${data.orderId} placed successfully. Sign in with ${guestEmail.trim()} later to track it.`);
-        router.push('/product');
       } else {
-        // COD order
+        // COD (guest or signed-in)
         router.push(`/orders/${data.orderId}?success=true`);
       }
     } catch (e: unknown) {

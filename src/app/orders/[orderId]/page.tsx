@@ -11,6 +11,7 @@ import Footer from '@/components/Footer';
 import AuthPageShell from '@/components/skeletons/AuthPageShell';
 import OrderDetailSkeleton from '@/components/skeletons/OrderDetailSkeleton';
 import { PAGE_TOP } from '@/lib/layout';
+import { getGuestOrderToken, saveGuestOrderToken } from '@/lib/guest-order-access';
 
 type OrderItem = {
   productId: {
@@ -141,17 +142,31 @@ export default function OrderDetailPage() {
   const [supportBusy, setSupportBusy] = useState(false);
   const [trackingData, setTrackingData] = useState<{ status: string; tracking_details: Array<{ status: string; time: string; location: string }> } | null>(null);
   const [loadingTracking, setLoadingTracking] = useState(false);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
+  const [accessReady, setAccessReady] = useState(false);
 
-  // Redirect if not authenticated
-  
-  const fetchOrderDetails = useCallback(async () => {
+  useEffect(() => {
+    if (typeof window === 'undefined' || !orderId) return;
+    const params = new URLSearchParams(window.location.search);
+    const fromQuery = params.get('guestToken');
+    if (fromQuery) {
+      saveGuestOrderToken(orderId, fromQuery);
+      setGuestToken(fromQuery);
+    } else {
+      setGuestToken(getGuestOrderToken(orderId));
+    }
+    setAccessReady(true);
+  }, [orderId]);
+
+  const fetchOrderDetails = useCallback(async (tokenOverride?: string | null) => {
     try {
       setLoading(true);
       setError(null);
-      
-      const res = await fetch(`/api/orders/${orderId}`);
+      const token = tokenOverride ?? guestToken;
+      const qs = token ? `?guestToken=${encodeURIComponent(token)}` : '';
+      const res = await fetch(`/api/orders/${orderId}${qs}`);
       if (!res.ok) throw new Error('Failed to load order details');
-      
+
       const data = await res.json();
       setOrder(data.order);
     } catch (e: unknown) {
@@ -159,23 +174,28 @@ export default function OrderDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [orderId]);
+  }, [orderId, guestToken]);
+
   useEffect(() => {
+    if (!accessReady || status === 'loading') return;
+    if (status === 'authenticated' && session?.user?.id) {
+      void fetchOrderDetails(null);
+      return;
+    }
+    if (guestToken) {
+      void fetchOrderDetails(guestToken);
+      return;
+    }
     if (status === 'unauthenticated') {
       router.push('/auth/signin');
     }
-  }, [status, router]);
-
-  // Fetch order details
-  useEffect(() => {
-    if (session?.user?.id && orderId) {
-      fetchOrderDetails();
-    }
-  }, [session, orderId, fetchOrderDetails]);
+  }, [accessReady, status, session, guestToken, fetchOrderDetails, router]);
 
   // After Cashfree redirect return, confirm payment server-side
   useEffect(() => {
-    if (!session?.user?.id || !orderId || typeof window === 'undefined') return;
+    if (!accessReady || !orderId || typeof window === 'undefined') return;
+    if (status === 'loading') return;
+    if (status !== 'authenticated' && !guestToken) return;
 
     const params = new URLSearchParams(window.location.search);
     if (params.get('payment') !== 'return') return;
@@ -187,10 +207,13 @@ export default function OrderDetailPage() {
         const verifyRes = await fetch('/api/payment/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderId }),
+          body: JSON.stringify({
+            orderId,
+            guestToken: status === 'authenticated' ? undefined : guestToken,
+          }),
         });
         if (!cancelled) {
-          await fetchOrderDetails();
+          await fetchOrderDetails(status === 'authenticated' ? null : guestToken);
           if (verifyRes.ok) {
             router.replace(`/orders/${orderId}?success=true`);
           }
@@ -203,7 +226,7 @@ export default function OrderDetailPage() {
     return () => {
       cancelled = true;
     };
-  }, [session, orderId, fetchOrderDetails, router]);
+  }, [accessReady, status, guestToken, orderId, fetchOrderDetails, router]);
 
 
   const fetchTrackingData = async () => {
@@ -249,13 +272,17 @@ export default function OrderDetailPage() {
     }
   };
 
+  const isSignedIn = status === 'authenticated' && Boolean(session?.user?.id);
+
   const canRequestCancel =
+    isSignedIn &&
     !!order &&
     ['pending', 'confirmed', 'processing'].includes(order.status) &&
     order.cancellation?.status !== 'pending' &&
     order.cancellation?.status !== 'approved';
 
   const canRequestReturn =
+    isSignedIn &&
     !!order &&
     order.status === 'delivered' &&
     order.return?.status !== 'pending' &&
@@ -430,12 +457,14 @@ export default function OrderDetailPage() {
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Order Details</h1>
               <p className="text-sm text-gray-500 truncate">Order #{order.orderId}</p>
-              <a
-                href={`/orders/${order.orderId}/invoice`}
-                className="inline-block mt-2 text-sm text-blue-600 hover:underline"
-              >
-                Download / print invoice
-              </a>
+              {isSignedIn && (
+                <a
+                  href={`/orders/${order.orderId}/invoice`}
+                  className="inline-block mt-2 text-sm text-blue-600 hover:underline"
+                >
+                  Download / print invoice
+                </a>
+              )}
             </div>
             <span className={`shrink-0 px-2.5 py-1 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-medium ${getStatusColor(order.status)}`}>
               {getStatusText(order.status)}
@@ -445,6 +474,16 @@ export default function OrderDetailPage() {
           {actionMessage && (
             <div className="mb-4 bg-green-50 border border-green-200 text-green-700 px-3 py-2.5 rounded-lg text-sm">
               {actionMessage}
+            </div>
+          )}
+
+          {!isSignedIn && guestToken && (
+            <div className="mb-4 bg-blue-50 border border-blue-100 text-blue-800 px-3 py-2.5 rounded-lg text-sm">
+              Viewing as guest. Use{' '}
+              <a href="/auth/forgot-password" className="underline font-medium">
+                password reset
+              </a>{' '}
+              on the same email to sign in and manage cancellations, returns, and support.
             </div>
           )}
 

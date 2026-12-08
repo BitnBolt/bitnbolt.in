@@ -21,6 +21,7 @@ import {
   resolveLinePricing,
   resolveLineStock,
 } from '@/lib/product-variants';
+import crypto from 'crypto';
 
 function attrsRecord(attributes: unknown): Record<string, string> {
   if (!attributes) return {};
@@ -128,7 +129,11 @@ export async function POST(req: Request) {
       };
     };
 
-    let user = session?.user?.id ? await User.findById(session.user.id).select('cart phoneNumber') : null;
+    const isGuestCheckout = !session?.user?.id;
+    let user = session?.user?.id
+      ? await User.findById(session.user.id).select('cart phoneNumber email name')
+      : null;
+    let guestAccessToken: string | undefined;
 
     const orderItemMap = new Map<string, OrderItemEntry>();
     const weightByProductId = new Map<string, number>();
@@ -269,6 +274,8 @@ export async function POST(req: Request) {
         await User.updateOne({ _id: user._id }, { $set: { phoneNumber: shippingPhone } });
         user.phoneNumber = shippingPhone;
       }
+
+      guestAccessToken = crypto.randomBytes(24).toString('hex');
     }
 
     const items = Array.from(orderItemMap.values()).map((entry) => entry.orderItem);
@@ -447,9 +454,10 @@ export async function POST(req: Request) {
       status: 'pending',
       statusHistory: [{
         status: 'pending',
-        comment: 'Order placed',
+        comment: isGuestCheckout ? 'Order placed (guest checkout)' : 'Order placed',
         timestamp: new Date(),
       }],
+      ...(guestAccessToken ? { guestAccessToken } : {}),
     });
 
     await order.save();
@@ -513,7 +521,9 @@ export async function POST(req: Request) {
             customer_email: user.email || undefined,
           },
           order_meta: {
-            return_url: `${getAppBaseUrl()}/orders/${orderId}?payment=return`,
+            return_url: guestAccessToken
+              ? `${getAppBaseUrl()}/orders/${orderId}?payment=return&guestToken=${guestAccessToken}`
+              : `${getAppBaseUrl()}/orders/${orderId}?payment=return`,
             notify_url: `${getAppBaseUrl()}/api/payment/webhook/cashfree`,
           },
           order_note: `BitnBolt order ${orderId}`,
@@ -534,23 +544,28 @@ export async function POST(req: Request) {
         order.paymentDetails.gatewayResponse = cfOrder as unknown as Record<string, unknown>;
         await order.save();
 
+        const customerLabel =
+          session?.user?.email || user.email || (typeof guestEmail === 'string' ? guestEmail : '') || String(user._id);
+
         notifyAsync({
           domain: 'orders',
           event: 'order.created',
           title: 'Online order awaiting payment',
-          body: `Order ${order.orderId} · ₹${totalAmount} · payment session created`,
+          body: `Order ${order.orderId} · ₹${totalAmount} · ${customerLabel}`,
           severity: 'info',
           meta: {
             orderId: order.orderId,
             totalAmount,
             paymentMethod: 'online',
-            userId: session.user.id,
+            userId: String(user._id),
+            guest: isGuestCheckout,
           },
         });
 
         return NextResponse.json({
           success: true,
           orderId: order.orderId,
+          guestAccessToken: guestAccessToken || undefined,
           cashfreeOrder: {
             orderId: cfOrder.order_id || orderId,
             paymentSessionId,
@@ -580,23 +595,28 @@ export async function POST(req: Request) {
     // For COD orders, clear cart and return success
     await User.updateOne({ _id: user._id }, { $set: { cart: [] } });
 
+    const customerLabel =
+      session?.user?.email || user.email || (typeof guestEmail === 'string' ? guestEmail : '') || String(user._id);
+
     notifyAsync({
       domain: 'orders',
       event: 'order.placed',
       title: 'New COD order',
-      body: `Order ${order.orderId} · ₹${totalAmount} · ${session.user.email || session.user.id}`,
+      body: `Order ${order.orderId} · ₹${totalAmount} · ${customerLabel}`,
       severity: 'info',
       meta: {
         orderId: order.orderId,
         totalAmount,
         paymentMethod: 'cod',
-        userId: session.user.id,
+        userId: String(user._id),
+        guest: isGuestCheckout,
       },
     });
 
     return NextResponse.json({
       success: true,
       orderId: order.orderId,
+      guestAccessToken: guestAccessToken || undefined,
       totalAmount,
       message: 'Order placed successfully',
     });

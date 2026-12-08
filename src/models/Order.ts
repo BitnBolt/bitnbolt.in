@@ -135,6 +135,8 @@ export interface IOrder extends mongoose.Document {
         url: string;
         generatedAt: Date;
     };
+    /** Opaque token so guests can view / verify payment without a session */
+    guestAccessToken?: string;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -421,6 +423,11 @@ const orderSchema = new mongoose.Schema<IOrder>({
         number: String,
         url: String,
         generatedAt: Date,
+    },
+    guestAccessToken: {
+        type: String,
+        index: true,
+        sparse: true,
     },
     createdAt: {
         type: Date,
