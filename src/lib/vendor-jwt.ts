@@ -1,5 +1,7 @@
 import jwt from 'jsonwebtoken';
+import { NextRequest } from 'next/server';
 import { getJwtSecret } from '@/lib/jwt-secret';
+import { VENDOR_TOKEN_COOKIE } from '@/lib/auth-cookies';
 
 const JWT_EXPIRES_IN = '7d'; // 7 days
 
@@ -32,4 +34,13 @@ export function extractTokenFromHeader(authHeader: string | null): string | null
     return null;
   }
   return authHeader.substring(7);
+}
+
+/** Prefer Authorization Bearer, fall back to httpOnly cookie. */
+export function extractVendorToken(request: NextRequest): string | null {
+  return (
+    extractTokenFromHeader(request.headers.get('authorization')) ||
+    request.cookies.get(VENDOR_TOKEN_COOKIE)?.value ||
+    null
+  );
 }

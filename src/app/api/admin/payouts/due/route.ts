@@ -5,7 +5,7 @@ import Admin from '@/models/Admin';
 import Order from '@/models/Order';
 import Payout from '@/models/Payout';
 import Vendor from '@/models/Vendor';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManagePayments } from '@/lib/admin-rbac';
 
 /**
@@ -16,7 +16,7 @@ import { canManagePayments } from '@/lib/admin-rbac';
  */
 export async function GET(request: NextRequest) {
   try {
-    const token = extractTokenFromHeader(request.headers.get('authorization'));
+    const token = extractAdminToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }

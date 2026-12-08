@@ -5,7 +5,7 @@ import Order from '@/models/Order';
 import Vendor from '@/models/Vendor';
 import Product from '@/models/Products';
 import Admin from '@/models/Admin';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canViewAnalytics } from '@/lib/admin-rbac';
 
 type DateRange = {
@@ -43,8 +43,7 @@ function resolveDateRange(request: NextRequest): DateRange {
 
 export async function GET(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractAdminToken(request);
 
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Vendor from '@/models/Vendor';
-import { extractTokenFromHeader, verifyVendorToken } from '@/lib/vendor-jwt';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 
 type DateRange = {
   start: Date;
@@ -58,8 +58,7 @@ type AnalyticsOrderItem = {
 
 export async function GET(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
 
     if (!token) {
       return NextResponse.json(

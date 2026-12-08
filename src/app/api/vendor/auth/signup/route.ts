@@ -5,6 +5,7 @@ import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { sendVerificationEmail } from '@/lib/email';
 import { generateVendorToken } from '@/lib/vendor-jwt';
+import { VENDOR_TOKEN_COOKIE, setAuthCookie } from '@/lib/auth-cookies';
 
 export async function POST(request: NextRequest) {
   try {
@@ -115,7 +116,7 @@ export async function POST(request: NextRequest) {
 
     const token = generateVendorToken(tokenPayload);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: 'Vendor registered successfully',
       data: {
@@ -131,6 +132,8 @@ export async function POST(request: NextRequest) {
         token,
       },
     });
+    setAuthCookie(response, VENDOR_TOKEN_COOKIE, token);
+    return response;
 
   } catch (error) {
     console.error('Vendor signup error:', error);

@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import bcrypt from 'bcryptjs';
 import { generateAdminToken } from '@/lib/admin-jwt';
+import { ADMIN_TOKEN_COOKIE, setAuthCookie } from '@/lib/auth-cookies';
 
 export async function POST(request: NextRequest) {
   try {
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
 
     const token = generateAdminToken(tokenPayload);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: 'Login successful',
       data: {
@@ -87,9 +88,12 @@ export async function POST(request: NextRequest) {
           createdAt: admin.createdAt,
           updatedAt: admin.updatedAt
         },
+        // Token still returned for legacy clients; prefer httpOnly cookie.
         token,
       },
     });
+    setAuthCookie(response, ADMIN_TOKEN_COOKIE, token);
+    return response;
 
   } catch (error) {
     console.error('Admin login error:', error);

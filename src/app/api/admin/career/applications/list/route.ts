@@ -4,7 +4,7 @@ import { Types } from 'mongoose';
 import { connectDB } from '@/lib/db';
 import CareerApplication, { ICareerApplication } from '@/models/CareerApplication';
 import CareerJob from '@/models/CareerJob';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageCareers } from '@/lib/career-admin';
 
 async function getCapJobIds(): Promise<Types.ObjectId[]> {
@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   try {
     await connectDB();
 
-    const token = extractTokenFromHeader(request.headers.get('authorization'));
+    const token = extractAdminToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }

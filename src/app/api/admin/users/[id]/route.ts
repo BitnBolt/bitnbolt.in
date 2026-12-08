@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import Order from '@/models/Order';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageUsers } from '@/lib/admin-rbac';
 
 export async function GET(
@@ -11,7 +11,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const token = extractTokenFromHeader(request.headers.get('authorization'));
+    const token = extractAdminToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }

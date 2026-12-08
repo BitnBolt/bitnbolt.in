@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/db";
-import { verifyVendorToken, extractTokenFromHeader } from "@/lib/vendor-jwt";
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 import Product from "@/models/Products";
 import { syncProductToAlgolia } from "@/lib/algolia-sync";
 
@@ -9,8 +9,7 @@ export async function POST(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
     if (!token) {
       return NextResponse.json(
         { error: "Unauthorized - No token provided" },

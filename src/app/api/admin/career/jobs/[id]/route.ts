@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import CareerJob from '@/models/CareerJob';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageCareers, slugifyJobTitle } from '@/lib/career-admin';
 
 function normalizeLines(value: unknown): string[] {
@@ -10,7 +10,7 @@ function normalizeLines(value: unknown): string[] {
 }
 
 async function requireCareerAdmin(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   const decoded = verifyAdminToken(token);
   if (!decoded) return { error: NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 }) };

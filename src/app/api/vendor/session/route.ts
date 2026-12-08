@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 
 interface PickupAddress {
   addressType: string;
@@ -25,8 +25,7 @@ interface VendorWithPickups {
 export async function GET(request: NextRequest) {
   try {
     // Extract token from Authorization header
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
 
     if (!token) {
       return NextResponse.json(

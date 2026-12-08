@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageNotifications } from '@/lib/telegram-admin';
 import { onNotificationLog } from '@/lib/telegram-notify';
 
@@ -9,7 +9,7 @@ import { onNotificationLog } from '@/lib/telegram-notify';
  */
 export async function GET(request: NextRequest) {
   const token =
-    extractTokenFromHeader(request.headers.get('authorization')) ||
+    extractAdminToken(request) ||
     request.nextUrl.searchParams.get('token');
 
   if (!token) {

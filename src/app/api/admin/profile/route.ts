@@ -1,15 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
-import { verifyAdminToken, extractTokenFromHeader } from '@/lib/admin-jwt';
+import { verifyAdminToken, extractAdminToken } from '@/lib/admin-jwt';
 import bcrypt from 'bcryptjs';
 import { uploadToCloudinary } from '@/lib/cloudinary';
 import type { UploadApiResponse } from 'cloudinary';
 
 export async function GET(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractAdminToken(request);
 
     if (!token) {
       return NextResponse.json(
@@ -66,8 +65,7 @@ export async function GET(request: NextRequest) {
 
 export async function PUT(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractAdminToken(request);
 
     if (!token) {
       return NextResponse.json(

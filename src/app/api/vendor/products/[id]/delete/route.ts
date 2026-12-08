@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 import { deleteFromCloudinary } from '@/lib/cloudinary';
 import { removeProductFromAlgolia } from '@/lib/algolia-sync';
 
@@ -11,8 +11,7 @@ export async function DELETE(
 ) {
   try {
     // Extract and verify token
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'No token provided' }, { status: 401 });
     }

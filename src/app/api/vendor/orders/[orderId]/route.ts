@@ -1,31 +1,24 @@
-import { getJwtSecret } from '@/lib/jwt-secret';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
-import jwt from 'jsonwebtoken';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import { sanitizeOrderItemForVendor, vendorIdOfItem } from '@/lib/vendor-pricing-visibility';
 import { restoreVendorOrderStock } from '@/lib/admin-rbac';
 
 export async function GET(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
-    // Get authorization header
-    const authHeader = req.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractVendorToken(req);
+    if (!token) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const token = authHeader.substring(7);
-    
-    // Verify JWT token
-    let decoded: { email: string; vendorId?: string };
-    try {
-      decoded = jwt.verify(token, getJwtSecret()) as { email: string; vendorId?: string };
-    } catch (error) {
+    const decoded = verifyVendorToken(token);
+    if (!decoded) {
       return NextResponse.json({ message: 'Invalid token' }, { status: 401 });
     }
 
@@ -93,27 +86,20 @@ export async function GET(
 }
 
 export async function PATCH(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {
-    // Get authorization header
-    const authHeader = req.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractVendorToken(req);
+    if (!token) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }
 
-    const token = authHeader.substring(7);
-    
-    // Verify JWT token
-    let decoded: { email: string; vendorId?: string };
-    try {
-      decoded = jwt.verify(token, getJwtSecret()) as { email: string; vendorId?: string };
-      console.log('Decoded token in PATCH:', decoded);
-    } catch (error) {
-      console.error('Token verification error in PATCH:', error);
+    const decoded = verifyVendorToken(token);
+    if (!decoded) {
       return NextResponse.json({ message: 'Invalid token' }, { status: 401 });
     }
+    console.log('Decoded token in PATCH:', decoded);
 
     const { orderId } = await params;
     const body = await req.json();

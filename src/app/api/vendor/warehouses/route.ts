@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 import { addShiprocketPickupLocation } from '@/lib/shiprocket';
 
 interface PickupAddressData {
@@ -38,8 +38,7 @@ function hasValidPickupAddress(pickupAddress: { buildingNumber?: string; streetN
 
 // Helper function to authenticate vendor
 async function authenticateVendor(request: NextRequest) {
-  const authHeader = request.headers.get('authorization');
-  const token = extractTokenFromHeader(authHeader);
+  const token = extractVendorToken(request);
 
   if (!token) {
     return { success: false, response: NextResponse.json(

@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import SupportTicket from '@/models/SupportTicket';
 import Vendor from '@/models/Vendor';
-import { extractTokenFromHeader, verifyVendorToken } from '@/lib/vendor-jwt';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import { isOpenStatus, serializeTicket } from '@/lib/support-ticket';
 import type { TicketStatus } from '@/models/SupportTicket';
 
 async function requireVendor(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractVendorToken(request);
   if (!token) {
     return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   }

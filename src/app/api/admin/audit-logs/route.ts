@@ -2,11 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import AdminAuditLog from '@/models/AdminAuditLog';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canViewAudit } from '@/lib/admin-rbac';
 
 async function requireAuditViewer(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) {
     return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   }

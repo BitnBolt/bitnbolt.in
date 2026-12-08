@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 
 export async function PUT(request: NextRequest) {
   try {
     // Extract and verify token
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
 
     if (!token) {
       return NextResponse.json(
@@ -149,8 +148,7 @@ export async function PUT(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     // Extract and verify token
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
 
     if (!token) {
       return NextResponse.json(

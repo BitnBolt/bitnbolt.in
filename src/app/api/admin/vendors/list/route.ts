@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Vendor, { IVendor } from '@/models/Vendor';
-import { verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageVendors } from '@/lib/admin-rbac';
 import type { FilterQuery } from 'mongoose';
 
@@ -9,14 +9,12 @@ export async function GET(request: NextRequest) {
   try {
     await connectDB();
 
-    // Verify admin token
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractAdminToken(request);
+    if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const token = authHeader.substring(7);
-    const decoded = await verifyAdminToken(token);
+    const decoded = verifyAdminToken(token);
     if (!decoded) {
       return NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 });
     }

@@ -4,7 +4,7 @@ import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
 import Product from '@/models/Products';
 import Order from '@/models/Order';
-import { verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 
 export async function GET(
   request: NextRequest,
@@ -13,13 +13,12 @@ export async function GET(
   try {
     await connectDB();
 
-    const authHeader = request.headers.get('authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    const token = extractAdminToken(request);
+    if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    const token = authHeader.substring(7);
-    const decoded = await verifyAdminToken(token);
+    const decoded = verifyAdminToken(token);
     if (!decoded) {
       return NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 });
     }

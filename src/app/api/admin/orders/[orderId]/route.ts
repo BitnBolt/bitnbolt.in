@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
 import Admin from '@/models/Admin';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders, restoreOrderStock } from '@/lib/admin-rbac';
 import { auditAsync } from '@/lib/admin-audit';
 
@@ -18,7 +18,7 @@ const ALLOWED_STATUSES = [
 ] as const;
 
 async function requireOrdersAdmin(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) {
     return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   }

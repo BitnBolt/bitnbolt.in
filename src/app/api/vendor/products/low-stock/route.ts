@@ -1,12 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
-import { extractTokenFromHeader, verifyVendorToken } from '@/lib/vendor-jwt';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 
-export async function GET(req: Request) {
+export async function GET(req: NextRequest) {
   try {
-    const token = extractTokenFromHeader(req.headers.get('authorization'));
+    const token = extractVendorToken(req);
     if (!token) {
       return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
     }

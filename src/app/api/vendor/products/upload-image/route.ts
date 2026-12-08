@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 import { uploadToCloudinary, deleteFromCloudinary } from '@/lib/cloudinary';
 
 interface CloudinaryUploadResult {
@@ -12,8 +12,7 @@ interface CloudinaryUploadResult {
 export async function POST(request: NextRequest) {
   try {
     // Extract and verify token
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'No token provided' }, { status: 401 });
     }
@@ -87,8 +86,7 @@ export async function POST(request: NextRequest) {
 export async function DELETE(request: NextRequest) {
   try {
     // Extract and verify token
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'No token provided' }, { status: 401 });
     }

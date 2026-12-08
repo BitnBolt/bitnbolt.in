@@ -2,13 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import mongoose, { Types } from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
-import { extractTokenFromHeader, verifyVendorToken } from '@/lib/vendor-jwt';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import Vendor from '@/models/Vendor';
 
 export async function GET(request: NextRequest) {
   try {
-    const authHeader = request.headers.get('authorization');
-    const token = extractTokenFromHeader(authHeader);
+    const token = extractVendorToken(request);
 
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });

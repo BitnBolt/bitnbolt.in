@@ -6,10 +6,10 @@ import Product from '@/models/Products';
 import SupportTicket from '@/models/SupportTicket';
 import User from '@/models/User';
 import Vendor from '@/models/Vendor';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 
 async function requireAdmin(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) {
     return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   }

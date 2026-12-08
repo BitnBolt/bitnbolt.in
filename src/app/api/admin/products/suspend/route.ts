@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 import { canManageProducts } from '@/lib/admin-rbac';
@@ -10,7 +10,7 @@ export async function PUT(request: NextRequest) {
   try {
     await connectDB();
 
-    const token = extractTokenFromHeader(request.headers.get('authorization'));
+    const token = extractAdminToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }

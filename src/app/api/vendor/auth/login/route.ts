@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
 import bcrypt from 'bcryptjs';
 import { generateVendorToken } from '@/lib/vendor-jwt';
+import { VENDOR_TOKEN_COOKIE, setAuthCookie } from '@/lib/auth-cookies';
 
 export async function POST(request: NextRequest) {
   try {
@@ -92,7 +93,7 @@ export async function POST(request: NextRequest) {
 
     const token = generateVendorToken(tokenPayload);
 
-    return NextResponse.json({
+    const response = NextResponse.json({
       success: true,
       message: 'Login successful',
       data: {
@@ -110,9 +111,12 @@ export async function POST(request: NextRequest) {
           createdAt: vendor.createdAt,
           updatedAt: vendor.updatedAt
         },
+        // Token still returned for legacy clients; prefer httpOnly cookie.
         token,
       },
     });
+    setAuthCookie(response, VENDOR_TOKEN_COOKIE, token);
+    return response;
 
   } catch (error) {
     console.error('Vendor login error:', error);

@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageNotifications } from '@/lib/admin-rbac';
 
 export { canManageNotifications };
 
 export async function requireNotificationsAdmin(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) {
     return {
       error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }),

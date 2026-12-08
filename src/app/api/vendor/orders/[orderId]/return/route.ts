@@ -1,32 +1,27 @@
-import { getJwtSecret } from '@/lib/jwt-secret';
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
-import jwt from 'jsonwebtoken';
+import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import { restoreVendorOrderStock } from '@/lib/admin-rbac';
 
-function getVendorFromAuth(req: Request) {
-  const authHeader = req.headers.get('authorization');
-  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+function getVendorFromAuth(req: NextRequest) {
+  const token = extractVendorToken(req);
+  if (!token) {
     return { error: NextResponse.json({ message: 'Unauthorized' }, { status: 401 }) };
   }
 
-  const token = authHeader.substring(7);
-  try {
-    const decoded = jwt.verify(token, getJwtSecret()) as {
-      email: string;
-      vendorId?: string;
-    };
-    return { decoded };
-  } catch {
+  const decoded = verifyVendorToken(token);
+  if (!decoded) {
     return { error: NextResponse.json({ message: 'Invalid token' }, { status: 401 }) };
   }
+
+  return { decoded };
 }
 
 export async function PATCH(
-  req: Request,
+  req: NextRequest,
   { params }: { params: Promise<{ orderId: string }> }
 ) {
   try {

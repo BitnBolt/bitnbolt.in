@@ -2,14 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import Lead, { type LeadType } from '@/models/Lead';
-import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageSettings } from '@/lib/admin-rbac';
 
 const LEAD_TYPES: LeadType[] = ['contact', 'firmware', 'newsletter', 'pcb'];
 const STATUSES = ['new', 'contacted', 'closed'] as const;
 
 async function requireLeadsAdmin(request: NextRequest) {
-  const token = extractTokenFromHeader(request.headers.get('authorization'));
+  const token = extractAdminToken(request);
   if (!token) {
     return { error: NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 }) };
   }

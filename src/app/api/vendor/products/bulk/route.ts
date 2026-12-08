@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Product from '@/models/Products';
-import { verifyVendorToken, extractTokenFromHeader } from '@/lib/vendor-jwt';
+import { verifyVendorToken, extractVendorToken } from '@/lib/vendor-jwt';
 import slugify from 'slugify';
 import { validatePricingOrThrow } from '@/lib/product-pricing';
 
@@ -34,7 +34,7 @@ async function uniqueSlug(name: string) {
 
 export async function POST(request: NextRequest) {
   try {
-    const token = extractTokenFromHeader(request.headers.get('authorization'));
+    const token = extractVendorToken(request);
     if (!token) {
       return NextResponse.json({ success: false, message: 'No token provided' }, { status: 401 });
     }
