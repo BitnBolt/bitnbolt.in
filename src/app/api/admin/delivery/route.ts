@@ -119,7 +119,7 @@ export async function GET(request: NextRequest) {
       carriers: {
         shiprocketConfigured: isShiprocketConfigured(),
         delhiveryConfigured: isDelhiveryConfigured(),
-        shiprocketWebhook: '/api/shipping/webhooks/shiprocket',
+        shiprocketWebhook: '/api/shipping/webhooks/carrier-tracking',
         delhiveryWebhook: '/api/shipping/webhooks/delhivery',
       },
     });
@@ -153,7 +153,7 @@ export async function POST(request: NextRequest) {
         carriers: {
           shiprocketConfigured: isShiprocketConfigured(),
           delhiveryConfigured: isDelhiveryConfigured(),
-          shiprocketWebhook: '/api/shipping/webhooks/shiprocket',
+          shiprocketWebhook: '/api/shipping/webhooks/carrier-tracking',
           delhiveryWebhook: '/api/shipping/webhooks/delhivery',
         },
       });

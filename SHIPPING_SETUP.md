@@ -40,8 +40,17 @@ Configure in each carrier panel:
 
 | Carrier | URL |
 |---|---|
-| Shiprocket | `https://<your-domain>/api/shipping/webhooks/shiprocket` |
+| Shiprocket (preferred) | `https://<your-domain>/api/shipping/webhooks/carrier-tracking` |
+| Shiprocket (legacy alias) | `https://<your-domain>/api/shipping/webhooks/shiprocket` |
 | Delhivery | `https://<your-domain>/api/shipping/webhooks/delhivery` |
+
+**Shiprocket panel steps**
+1. Settings → API → Webhooks → enable toggle
+2. Paste: `https://bitnbolt.in/api/shipping/webhooks/carrier-tracking`
+3. Auth token type: `x-api-key` (recommended). Use the same value as `SHIPROCKET_WEBHOOK_SECRET`, **or** append `?token=YOUR_SECRET` to the URL
+4. Save
+
+Use `carrier-tracking` (not a path containing `shiprocket` / `sr` / `kr`) — Shiprocket rejects those keywords in webhook URLs.
 
 If `*_WEBHOOK_SECRET` is set, pass it as `x-api-key`, `Authorization: Bearer …`, or `?token=`.
 

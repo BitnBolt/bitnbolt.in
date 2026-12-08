@@ -51,7 +51,7 @@ export async function GET(request: NextRequest) {
           process.env.SHIPROCKET_EMAIL && process.env.SHIPROCKET_PASSWORD
         ),
         delhiveryConfigured: Boolean(process.env.DELHIVERY_API_TOKEN),
-        shiprocketWebhookPath: '/api/shipping/webhooks/shiprocket',
+        shiprocketWebhookPath: '/api/shipping/webhooks/carrier-tracking',
         delhiveryWebhookPath: '/api/shipping/webhooks/delhivery',
         shippingPollPath: '/api/cron/shipping-poll',
       },
