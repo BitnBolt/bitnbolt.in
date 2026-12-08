@@ -170,6 +170,16 @@ export default function Products({ limit = 4, showAllLink = true }: ProductsProp
                     height={300}
                     className="w-full h-full object-cover opacity-90 group-hover:opacity-100 transition-opacity duration-300"
                   />
+                  {product.isFeatured && (
+                    <span className="absolute left-2 top-2 rounded-md bg-[#0B1C2D]/90 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                      Featured
+                    </span>
+                  )}
+                  {!product.inStock && (
+                    <span className="absolute right-2 top-2 rounded-md bg-white/90 px-2 py-0.5 text-[10px] font-medium text-gray-700">
+                      Out of stock
+                    </span>
+                  )}
                 </Link>
 
                 <div className="p-3 sm:p-5 flex flex-col flex-1">
