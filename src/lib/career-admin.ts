@@ -1,8 +1,4 @@
-import { AdminTokenPayload } from '@/lib/admin-jwt';
-
-export function canManageCareers(decoded: Pick<AdminTokenPayload, 'role' | 'permissions'>) {
-  return decoded.role === 'super_admin' || decoded.permissions?.includes('manage_careers');
-}
+export { canManageCareers } from '@/lib/admin-rbac';
 
 export function slugifyJobTitle(title: string): string {
   return title

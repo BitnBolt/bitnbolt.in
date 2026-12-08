@@ -3,7 +3,7 @@ import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import AdminAuditLog from '@/models/AdminAuditLog';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
-import { canManageAdmins, canManageSettings } from '@/lib/admin-rbac';
+import { canViewAudit } from '@/lib/admin-rbac';
 
 async function requireAuditViewer(request: NextRequest) {
   const token = extractTokenFromHeader(request.headers.get('authorization'));
@@ -14,7 +14,7 @@ async function requireAuditViewer(request: NextRequest) {
   if (!payload) {
     return { error: NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 }) };
   }
-  if (!canManageAdmins(payload) && !canManageSettings(payload)) {
+  if (!canViewAudit(payload)) {
     return {
       error: NextResponse.json(
         {

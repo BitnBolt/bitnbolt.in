@@ -1,13 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { extractTokenFromHeader, verifyAdminToken, type AdminTokenPayload } from '@/lib/admin-jwt';
+import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { canManageNotifications } from '@/lib/admin-rbac';
 
-export function canManageNotifications(decoded: Pick<AdminTokenPayload, 'role' | 'permissions'>) {
-  return (
-    decoded.role === 'super_admin' ||
-    decoded.permissions?.includes('manage_notifications') ||
-    decoded.permissions?.includes('manage_settings')
-  );
-}
+export { canManageNotifications };
 
 export async function requireNotificationsAdmin(request: NextRequest) {
   const token = extractTokenFromHeader(request.headers.get('authorization'));

@@ -38,6 +38,20 @@ export function canManageAdmins(decoded: AdminAuth) {
   return hasPermission(decoded, 'manage_admins') || decoded.role === 'super_admin';
 }
 
+export function canManageCareers(decoded: AdminAuth) {
+  return hasPermission(decoded, 'manage_careers');
+}
+
+export function canManageNotifications(decoded: AdminAuth) {
+  return (
+    hasPermission(decoded, 'manage_notifications') || hasPermission(decoded, 'manage_settings')
+  );
+}
+
+export function canViewAudit(decoded: AdminAuth) {
+  return canManageAdmins(decoded) || canManageSettings(decoded);
+}
+
 /** Restore stock for every line item on an order (full cancel). */
 export async function restoreOrderStock(
   items: Array<{ productId: unknown; variantId?: unknown; quantity: number }>,

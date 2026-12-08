@@ -4,10 +4,7 @@ import Product from '@/models/Products';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { actorFromToken, auditAsync } from '@/lib/admin-audit';
-
-function canManageProducts(decoded: { role: string; permissions: string[] }) {
-  return decoded.role === 'super_admin' || decoded.permissions?.includes('manage_products');
-}
+import { canManageProducts } from '@/lib/admin-rbac';
 
 export async function PUT(request: NextRequest) {
   try {

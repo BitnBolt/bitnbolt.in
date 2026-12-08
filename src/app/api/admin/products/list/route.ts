@@ -4,10 +4,7 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/db';
 import Product, { IProduct } from '@/models/Products';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
-
-function canManageProducts(decoded: { role: string; permissions: string[] }) {
-  return decoded.role === 'super_admin' || decoded.permissions?.includes('manage_products');
-}
+import { canManageProducts } from '@/lib/admin-rbac';
 
 export async function GET(request: NextRequest) {
   try {

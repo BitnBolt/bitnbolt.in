@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import Coupon from '@/models/Coupon';
 import { extractTokenFromHeader, verifyAdminToken } from '@/lib/admin-jwt';
+import { canManageSettings } from '@/lib/admin-rbac';
 import { auditAsync } from '@/lib/admin-audit';
 
 async function requireAdmin(request: NextRequest) {
@@ -14,7 +15,7 @@ async function requireAdmin(request: NextRequest) {
   if (!payload) {
     return { error: NextResponse.json({ success: false, message: 'Invalid token' }, { status: 401 }) };
   }
-  if (payload.role !== 'super_admin' && !payload.permissions?.includes('manage_settings')) {
+  if (!canManageSettings(payload)) {
     return {
       error: NextResponse.json(
         { success: false, message: 'Forbidden: manage_settings permission required' },
