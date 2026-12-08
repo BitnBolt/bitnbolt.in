@@ -43,14 +43,11 @@ export async function POST(req: Request) {
       }, { status: 400 });
     }
 
-    // Restore stock for all products in the order
+    // Restore stock for all products / variants in the order
     try {
+      const { adjustProductStock } = await import('@/lib/product-variants');
       for (const item of order.items) {
-        await Product.findByIdAndUpdate(
-          item.productId,
-          { $inc: { stock: item.quantity } },
-          { new: true }
-        );
+        await adjustProductStock(Product, item, 'restore');
       }
     } catch (stockError) {
       console.error('Failed to restore stock:', stockError);

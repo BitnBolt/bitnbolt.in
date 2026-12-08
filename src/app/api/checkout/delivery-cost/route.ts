@@ -8,6 +8,8 @@ import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
 import { getShiprocketDeliveryCost } from '@/lib/shiprocket';
 import { gramsToKg } from '@/lib/shipping-weight';
+import { normalizeCartRaw } from '@/lib/cart-lines';
+import { resolveLinePricing } from '@/lib/product-variants';
 
 type CartLine = {
   _id: string;
@@ -36,83 +38,51 @@ export async function POST(req: Request) {
 
     const vendorItems = new Map<string, CartLine[]>();
 
-    if (session?.user?.id) {
-      const user = await User.findById(session.user.id).populate({
-        path: 'cart',
-        model: Product,
-        select: 'name finalPrice vendorId shippingInfo.weight',
+    const lines = session?.user?.id
+      ? normalizeCartRaw(
+          (await User.findById(session.user.id).select('cart'))?.cart
+        )
+      : normalizeCartRaw(
+          Array.isArray(guestItems)
+            ? guestItems.map(
+                (entry: { productId?: string; variantId?: string; quantity?: number }) => ({
+                  productId: entry.productId,
+                  variantId: entry.variantId,
+                  quantity: entry.quantity,
+                })
+              )
+            : []
+        );
+
+    if (lines.length === 0) {
+      return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+    }
+
+    const products = await Product.find({
+      _id: { $in: [...new Set(lines.map((l) => l.productId))] },
+      ...(session?.user?.id ? {} : { isPublished: true, isSuspended: false }),
+    }).select('name finalPrice basePrice profitMargin discount vendorId shippingInfo.weight variants');
+
+    const byId = new Map(products.map((p) => [String(p._id), p]));
+
+    for (const line of lines) {
+      const product = byId.get(line.productId);
+      if (!product) continue;
+      const pricing = resolveLinePricing(product, line.variantId);
+      const vendorId = String(product.vendorId);
+      if (!vendorItems.has(vendorId)) vendorItems.set(vendorId, []);
+      vendorItems.get(vendorId)!.push({
+        _id: String(product._id),
+        name: product.name,
+        finalPrice: pricing.finalPrice,
+        vendorId,
+        shippingInfo: product.shippingInfo,
+        quantity: line.quantity,
       });
+    }
 
-      if (!user || !user.cart || user.cart.length === 0) {
-        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-      }
-
-      const quantityMap = new Map<string, number>();
-      const productById = new Map<string, CartLine>();
-
-      for (const product of user.cart as Array<{
-        _id: string;
-        name: string;
-        finalPrice: number;
-        vendorId: string;
-        shippingInfo?: { weight?: number };
-      }>) {
-        const id = String(product._id);
-        quantityMap.set(id, (quantityMap.get(id) || 0) + 1);
-        if (!productById.has(id)) {
-          productById.set(id, {
-            _id: id,
-            name: product.name,
-            finalPrice: product.finalPrice,
-            vendorId: String(product.vendorId),
-            shippingInfo: product.shippingInfo,
-            quantity: 1,
-          });
-        }
-      }
-
-      for (const [id, qty] of quantityMap) {
-        const line = productById.get(id)!;
-        line.quantity = qty;
-        const vendorId = line.vendorId;
-        if (!vendorItems.has(vendorId)) vendorItems.set(vendorId, []);
-        vendorItems.get(vendorId)!.push(line);
-      }
-    } else {
-      const rawItems = Array.isArray(guestItems) ? guestItems : [];
-      if (rawItems.length === 0) {
-        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-      }
-
-      const quantityMap = new Map<string, number>();
-      for (const entry of rawItems as Array<{ productId?: string; quantity?: number }>) {
-        const key = String(entry.productId || '');
-        if (!key) continue;
-        quantityMap.set(key, (quantityMap.get(key) || 0) + Math.max(1, Number(entry.quantity) || 1));
-      }
-
-      const products = await Product.find({
-        _id: { $in: [...quantityMap.keys()] },
-        isPublished: true,
-        isSuspended: false,
-      }).select('name finalPrice vendorId shippingInfo.weight');
-
-      if (products.length === 0) {
-        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-      }
-
-      for (const product of products) {
-        const vendorId = String(product.vendorId);
-        if (!vendorItems.has(vendorId)) vendorItems.set(vendorId, []);
-        vendorItems.get(vendorId)!.push({
-          _id: String(product._id),
-          name: product.name,
-          finalPrice: product.finalPrice,
-          vendorId,
-          shippingInfo: product.shippingInfo,
-          quantity: quantityMap.get(String(product._id)) || 1,
-        });
-      }
+    if (vendorItems.size === 0) {
+      return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
     }
 
     const vendorIds = [...vendorItems.keys()];

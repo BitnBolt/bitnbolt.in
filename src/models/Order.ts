@@ -13,6 +13,9 @@ export interface IOrder extends mongoose.Document {
         profitMargin: number;
         discount: number;
         finalPrice: number;
+        variantId?: mongoose.Types.ObjectId;
+        sku?: string;
+        variantAttributes?: Record<string, string>;
     }>;
     shippingAddress: {
         fullName: string;
@@ -179,6 +182,17 @@ const orderSchema = new mongoose.Schema<IOrder>({
         finalPrice: {
             type: Number,
             required: true,
+        },
+        variantId: {
+            type: mongoose.Schema.Types.ObjectId,
+        },
+        sku: {
+            type: String,
+            trim: true,
+        },
+        variantAttributes: {
+            type: Map,
+            of: String,
         },
     }],
     shippingAddress: {

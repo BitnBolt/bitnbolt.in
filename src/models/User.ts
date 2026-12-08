@@ -22,7 +22,15 @@ export interface IUser extends mongoose.Document {
         country: string | null;
     };
     wishlist: mongoose.Types.ObjectId[];
-    cart: mongoose.Types.ObjectId[];
+    /** Legacy ObjectId[] or structured { productId, variantId?, quantity }[] */
+    cart: Array<
+        | mongoose.Types.ObjectId
+        | {
+              productId: mongoose.Types.ObjectId;
+              variantId?: mongoose.Types.ObjectId;
+              quantity: number;
+          }
+    >;
 }
 
 const userSchema = new mongoose.Schema<IUser>({
@@ -101,11 +109,10 @@ const userSchema = new mongoose.Schema<IUser>({
         ref: 'Product',
         default: []
     }],
-    cart:[{
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Product',
-        default: []
-    }],
+    cart: {
+        type: [mongoose.Schema.Types.Mixed],
+        default: [],
+    },
     createdAt: {
         type: Date,
         default: Date.now,

@@ -154,12 +154,9 @@ export async function POST(req: Request) {
     if (isFailed && order.paymentDetails.status === 'pending') {
       // Restore stock once on failed / user-dropped payment
       try {
+        const { adjustProductStock } = await import('@/lib/product-variants');
         for (const item of order.items) {
-          await Product.findByIdAndUpdate(
-            item.productId,
-            { $inc: { stock: item.quantity } },
-            { new: true },
-          );
+          await adjustProductStock(Product, item, 'restore');
         }
       } catch (stockError) {
         console.error('Cashfree webhook: failed to restore stock:', stockError);

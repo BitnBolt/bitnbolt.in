@@ -12,6 +12,16 @@ import { addToCart, getCartItems, removeFromCart } from '@/lib/client-cart';
 import ProductDetailSkeleton from '@/components/skeletons/ProductDetailSkeleton';
 import ProductReviews from '@/components/ProductReviews';
 
+type ProductVariant = {
+  _id: string;
+  sku: string;
+  attributes: Record<string, string>;
+  basePrice?: number;
+  stock: number;
+  images?: string[];
+  isActive?: boolean;
+};
+
 type ProductDoc = {
   _id: string;
   name: string;
@@ -31,6 +41,8 @@ type ProductDoc = {
   stock: number;
   minimumOrderQuantity: number;
   tags: string[];
+  options?: Array<{ name: string; values: string[] }>;
+  variants?: ProductVariant[];
   rating?: { average?: number; count?: number };
   specifications: Array<{ key: string; value: string }>;
   isFeatured: boolean;
@@ -41,6 +53,14 @@ type ProductDoc = {
   replacePolicy?: { isReplaceable: boolean; replaceWindow: number; replaceConditions: string[] };
   shippingInfo?: { weight: number; dimensions: { length: number; width: number; height: number } };
 };
+
+function attrsFromUnknown(raw: unknown): Record<string, string> {
+  if (!raw) return {};
+  if (raw instanceof Map) return Object.fromEntries(raw.entries());
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, string>).map(([k, v]) => [String(k), String(v)])
+  );
+}
 
 const IMPORTANT_FEATURES = [
   {
@@ -112,6 +132,8 @@ export default function ProductViewPage() {
   const [inCart, setInCart] = useState<boolean>(false);
   const [inWishlist, setInWishlist] = useState(false);
   const [wishlistBusy, setWishlistBusy] = useState(false);
+  const [selectedOptions, setSelectedOptions] = useState<Record<string, string>>({});
+  const [selectedVariantId, setSelectedVariantId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -120,13 +142,26 @@ export default function ProductViewPage() {
         setLoading(true);
         setError(null);
         setProduct(null);
+        setSelectedOptions({});
+        setSelectedVariantId(null);
         const res = await fetch(`/api/products/${encodeURIComponent(idOrSlug)}`, {
           signal: controller.signal,
         });
         if (!res.ok) {
           throw new Error(res.status === 404 ? 'Product not found' : 'Failed to load product');
         }
-        const data = (await res.json()) as ProductDoc;
+        const raw = await res.json();
+        const data = {
+          ...raw,
+          variants: Array.isArray(raw.variants)
+            ? raw.variants.map((v: ProductVariant & { attributes?: unknown }) => ({
+                ...v,
+                _id: String(v._id),
+                attributes: attrsFromUnknown(v.attributes),
+              }))
+            : [],
+          options: Array.isArray(raw.options) ? raw.options : [],
+        } as ProductDoc;
         if (controller.signal.aborted) return;
         setProduct(data);
         setMainImg(data.images?.[0] || '');
@@ -169,18 +204,69 @@ export default function ProductViewPage() {
     return () => controller.abort();
   }, [idOrSlug, status, isAuthenticated]);
 
+  const activeVariants = useMemo(
+    () => (product?.variants || []).filter((v) => v.isActive !== false),
+    [product]
+  );
+  const hasVariants = activeVariants.length > 0;
+
+  const selectedVariant = useMemo(() => {
+    if (!product || !hasVariants) return null;
+    if (selectedVariantId) {
+      return activeVariants.find((v) => String(v._id) === String(selectedVariantId)) || null;
+    }
+    const optionNames = (product.options || []).map((o) => o.name);
+    if (optionNames.length === 0) return null;
+    const complete = optionNames.every((name) => Boolean(selectedOptions[name]));
+    if (!complete) return null;
+    return (
+      activeVariants.find((v) =>
+        optionNames.every((name) => v.attributes?.[name] === selectedOptions[name])
+      ) || null
+    );
+  }, [product, hasVariants, activeVariants, selectedVariantId, selectedOptions]);
+
+  useEffect(() => {
+    if (selectedVariant) {
+      setSelectedVariantId(String(selectedVariant._id));
+      if (selectedVariant.images?.[0]) setMainImg(selectedVariant.images[0]);
+    } else if (hasVariants) {
+      setSelectedVariantId(null);
+    }
+  }, [selectedVariant, hasVariants]);
+
+  const displayBasePrice = selectedVariant?.basePrice && selectedVariant.basePrice > 0
+    ? selectedVariant.basePrice
+    : product?.basePrice || 0;
+
+  const displayFinalPrice = useMemo(() => {
+    if (!product) return 0;
+    const margined = displayBasePrice * (1 + (product.profitMargin || 0) / 100);
+    return Math.round(margined * (1 - (product.discount || 0) / 100) * 100) / 100;
+  }, [product, displayBasePrice]);
+
   const marginedPrice = useMemo(() => {
     if (!product) return 0;
-    return Math.round(product.basePrice * (1 + (product.profitMargin || 0) / 100) * 100) / 100;
-  }, [product]);
+    return Math.round(displayBasePrice * (1 + (product.profitMargin || 0) / 100) * 100) / 100;
+  }, [product, displayBasePrice]);
+
+  const displayStock = hasVariants
+    ? selectedVariant
+      ? Number(selectedVariant.stock) || 0
+      : 0
+    : product?.stock || 0;
+
+  const canAddToCart = hasVariants
+    ? Boolean(selectedVariant) && displayStock > 0
+    : displayStock > 0;
 
   const discountPct = useMemo(() => {
     if (!product) return 0;
-    if (product.discount > 0 && marginedPrice > product.finalPrice) {
-      return Math.round(((marginedPrice - product.finalPrice) / marginedPrice) * 100);
+    if (product.discount > 0 && marginedPrice > displayFinalPrice) {
+      return Math.round(((marginedPrice - displayFinalPrice) / marginedPrice) * 100);
     }
     return Math.round(product.discount || 0);
-  }, [product, marginedPrice]);
+  }, [product, marginedPrice, displayFinalPrice]);
 
   const detailSections = useMemo(() => {
     if (!product) {
@@ -307,24 +393,67 @@ export default function ProductViewPage() {
                 <span className="text-xs sm:text-sm text-gray-600">{product.rating?.average ?? 0} ({product.rating?.count ?? 0} ratings)</span>
               </div>
               <div className="mb-3 sm:mb-4 flex flex-wrap items-center gap-2 sm:gap-3">
-                <span className="text-2xl sm:text-3xl font-bold text-blue-600">₹{product.finalPrice.toFixed(2)}</span>
-                {product.discount > 0 && marginedPrice > product.finalPrice && (
+                <span className="text-2xl sm:text-3xl font-bold text-blue-600">₹{displayFinalPrice.toFixed(2)}</span>
+                {product.discount > 0 && marginedPrice > displayFinalPrice && (
                   <>
                     <span className="text-base sm:text-lg text-gray-500 line-through">₹{marginedPrice.toFixed(2)}</span>
                     <span className="text-xs sm:text-sm text-green-600 font-medium">{discountPct}% off</span>
                   </>
                 )}
-                <span className={`sm:ml-auto text-xs sm:text-sm font-medium ${product.stock > 0 ? 'text-green-600' : 'text-red-600'}`}>
-                  {product.stock > 0 ? `In Stock • MOQ ${product.minimumOrderQuantity}` : 'Out of Stock'}
+                <span className={`sm:ml-auto text-xs sm:text-sm font-medium ${displayStock > 0 ? 'text-green-600' : 'text-red-600'}`}>
+                  {hasVariants && !selectedVariant
+                    ? 'Select options'
+                    : displayStock > 0
+                      ? `In Stock • MOQ ${product.minimumOrderQuantity}`
+                      : 'Out of Stock'}
                 </span>
               </div>
+
+              {hasVariants && (
+                <div className="mb-4 space-y-3">
+                  {(product.options || []).map((option) => (
+                    <div key={option.name}>
+                      <div className="text-xs font-semibold text-gray-600 mb-1.5">{option.name}</div>
+                      <div className="flex flex-wrap gap-2">
+                        {option.values.map((value) => {
+                          const active = selectedOptions[option.name] === value;
+                          return (
+                            <button
+                              key={value}
+                              type="button"
+                              onClick={() =>
+                                setSelectedOptions((prev) => ({ ...prev, [option.name]: value }))
+                              }
+                              className={`px-3 py-1.5 rounded-lg border text-sm ${
+                                active
+                                  ? 'border-teal-600 bg-teal-50 text-teal-800'
+                                  : 'border-gray-200 text-gray-700 hover:border-gray-300'
+                              }`}
+                            >
+                              {value}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ))}
+                  {selectedVariant?.sku && (
+                    <p className="text-xs text-gray-500">SKU: {selectedVariant.sku}</p>
+                  )}
+                </div>
+              )}
+
               <div className="mb-3 sm:mb-4 flex flex-col gap-2">
                 {inCart ? (
                   <button
                     onClick={async () => {
                       try {
                         setAdding(true);
-                        await removeFromCart(product.slug || product._id, isAuthenticated);
+                        await removeFromCart(
+                          product.slug || product._id,
+                          isAuthenticated,
+                          selectedVariantId
+                        );
                         setInCart(false);
                       } finally {
                         setAdding(false);
@@ -339,15 +468,26 @@ export default function ProductViewPage() {
                   <button
                     onClick={async () => {
                       try {
+                        if (hasVariants && !selectedVariantId) {
+                          setError('Please select product options first');
+                          return;
+                        }
                         setAdding(true);
-                        await addToCart(product.slug || product._id, 1, isAuthenticated);
+                        await addToCart(
+                          product.slug || product._id,
+                          1,
+                          isAuthenticated,
+                          selectedVariantId
+                        );
                         setInCart(true);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : 'Failed to add to cart');
                       } finally {
                         setAdding(false);
                       }
                     }}
-                    className={`bg-teal-600 text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg w-full transition-colors ${product.stock <= 0 || adding ? 'opacity-60 cursor-not-allowed' : 'hover:bg-teal-700'}`}
-                    disabled={product.stock <= 0 || adding}
+                    className={`bg-teal-600 text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg w-full transition-colors ${!canAddToCart || adding ? 'opacity-60 cursor-not-allowed' : 'hover:bg-teal-700'}`}
+                    disabled={!canAddToCart || adding}
                   >
                     {adding ? 'Adding…' : 'Add to Cart'}
                   </button>
@@ -382,23 +522,34 @@ export default function ProductViewPage() {
                 <button
                   onClick={async () => {
                     try {
+                      if (hasVariants && !selectedVariantId) {
+                        setError('Please select product options first');
+                        return;
+                      }
                       setAdding(true);
-                      await addToCart(product.slug || product._id, 1, isAuthenticated);
+                      await addToCart(
+                        product.slug || product._id,
+                        1,
+                        isAuthenticated,
+                        selectedVariantId
+                      );
                       setInCart(true);
                       router.push('/cart');
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'Failed to add to cart');
                     } finally {
                       setAdding(false);
                     }
                   }}
-                  className={`bg-yellow-500 text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg w-full transition-colors ${product.stock <= 0 || adding ? 'opacity-60 cursor-not-allowed' : 'hover:bg-yellow-600'}`}
-                  disabled={product.stock <= 0 || adding}
+                  className={`bg-yellow-500 text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-lg font-semibold text-sm sm:text-lg w-full transition-colors ${!canAddToCart || adding ? 'opacity-60 cursor-not-allowed' : 'hover:bg-yellow-600'}`}
+                  disabled={!canAddToCart || adding}
                 >
                   Buy Now
                 </button>
               </div>
               <div className="bg-blue-50 rounded-lg p-3 sm:p-4 mb-2 sm:mb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-4">
                 <span className="text-sm sm:text-base text-blue-700 font-medium">
-                  {product.stock > 0 ? 'Fast dispatch available' : 'Dispatch when back in stock'}
+                  {displayStock > 0 ? 'Fast dispatch available' : 'Dispatch when back in stock'}
                 </span>
                 <span className="hidden sm:inline text-gray-500 text-xs">30-day returns • 1-year warranty • 24/7 support</span>
               </div>

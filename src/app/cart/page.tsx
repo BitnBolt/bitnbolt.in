@@ -45,14 +45,14 @@ export default function CartPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status]);
 
-  const updateQuantity = async (productId: string, qty: number) => {
+  const updateQuantity = async (productId: string, qty: number, variantId?: string | null) => {
     qty = Math.max(1, Math.floor(qty));
-    await setCartQuantity(productId, qty, isAuthenticated);
+    await setCartQuantity(productId, qty, isAuthenticated, variantId);
     await fetchCart();
   };
 
-  const removeItem = async (productId: string) => {
-    await removeFromCart(productId, isAuthenticated);
+  const removeItem = async (productId: string, variantId?: string | null) => {
+    await removeFromCart(productId, isAuthenticated, variantId);
     await fetchCart();
   };
 
@@ -84,10 +84,18 @@ export default function CartPage() {
             ) : (
               <ul className="space-y-4 sm:space-y-6">
                 {items.map(item => (
-                  <li key={item.productId} className="flex items-start sm:items-center gap-3 sm:gap-4 border-b pb-3 sm:pb-4 last:border-b-0 last:pb-0">
+                  <li key={`${item.productId}::${item.variantId || ''}`} className="flex items-start sm:items-center gap-3 sm:gap-4 border-b pb-3 sm:pb-4 last:border-b-0 last:pb-0">
                     <Image src={item.product.images?.[0] || '/next.svg'} alt={item.product.name} width={80} height={80} className="rounded-lg object-cover w-16 h-16 sm:w-20 sm:h-20 shrink-0" />
                     <div className="flex-1 min-w-0">
                       <div className="font-semibold text-gray-900 text-sm sm:text-lg line-clamp-2">{item.product.name}</div>
+                      {item.variant?.attributes && Object.keys(item.variant.attributes).length > 0 && (
+                        <div className="text-xs text-gray-500 mb-1">
+                          {Object.entries(item.variant.attributes)
+                            .map(([k, v]) => `${k}: ${v}`)
+                            .join(' · ')}
+                          {item.variant.sku ? ` · SKU ${item.variant.sku}` : ''}
+                        </div>
+                      )}
                       <div className="text-blue-600 font-bold text-sm sm:text-base mb-1.5 sm:mb-2">₹{item.product.finalPrice.toFixed(2)}</div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs sm:text-sm text-gray-600">Qty:</span>
@@ -95,12 +103,12 @@ export default function CartPage() {
                           type="number"
                           min={1}
                           value={item.quantity}
-                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateQuantity(item.productId, Number(e.target.value))}
+                          onChange={(e: React.ChangeEvent<HTMLInputElement>) => updateQuantity(item.productId, Number(e.target.value), item.variantId)}
                           className="w-14 sm:w-16 px-2 py-1.5 sm:py-1 border border-gray-300 rounded text-sm"
                         />
                         <button
                           className="ml-1 sm:ml-2 text-red-500 hover:underline text-xs sm:text-sm"
-                          onClick={() => removeItem(item.productId)}
+                          onClick={() => removeItem(item.productId, item.variantId)}
                         >
                           Remove
                         </button>

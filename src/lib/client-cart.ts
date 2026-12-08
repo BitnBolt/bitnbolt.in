@@ -13,19 +13,29 @@ export type ClientCartProduct = {
   images: string[];
   finalPrice: number;
   basePrice?: number;
-  rating?: number;
+  rating?: number | { average?: number; count?: number };
   category?: string;
   stock?: number;
 };
 
 export type ClientCartItem = {
   productId: string;
+  variantId?: string | null;
   quantity: number;
   product: ClientCartProduct;
+  variant?: {
+    _id?: string;
+    sku?: string;
+    attributes?: Record<string, string>;
+    stock?: number;
+  } | null;
 };
 
+function lineKey(productId: string, variantId?: string | null) {
+  return `${String(productId)}::${variantId ? String(variantId) : ''}`;
+}
+
 async function resolveProductId(productRef: string): Promise<string> {
-  // Already an ObjectId-looking value — still resolve via API if needed for slug safety
   const res = await fetch(`/api/products/${encodeURIComponent(productRef)}`);
   if (!res.ok) {
     throw new Error('Product not found');
@@ -39,21 +49,23 @@ async function fetchServerCart(): Promise<ClientCartItem[]> {
   if (res.status === 401) return [];
   if (!res.ok) throw new Error('Failed to load cart');
   const data = (await res.json()) as { items?: ClientCartItem[] };
-  const byId = new Map<string, ClientCartItem>();
+  const byKey = new Map<string, ClientCartItem>();
   for (const it of data.items || []) {
-    const key = String(it.productId);
-    if (!byId.has(key)) {
-      byId.set(key, {
-        productId: key,
+    const key = lineKey(String(it.productId), it.variantId);
+    if (!byKey.has(key)) {
+      byKey.set(key, {
+        productId: String(it.productId),
+        variantId: it.variantId || null,
         quantity: it.quantity,
         product: {
           ...it.product,
           _id: String(it.product._id),
         },
+        variant: it.variant || null,
       });
     }
   }
-  return Array.from(byId.values());
+  return Array.from(byKey.values());
 }
 
 async function fetchGuestCartDetailed(): Promise<ClientCartItem[]> {
@@ -69,8 +81,10 @@ async function fetchGuestCartDetailed(): Promise<ClientCartItem[]> {
   const data = (await res.json()) as { items?: ClientCartItem[] };
   return (data.items || []).map((it) => ({
     productId: String(it.productId),
+    variantId: it.variantId || null,
     quantity: it.quantity,
     product: { ...it.product, _id: String(it.product._id) },
+    variant: it.variant || null,
   }));
 }
 
@@ -85,6 +99,7 @@ export async function addToCart(
   productRef: string,
   quantity: number,
   isAuthenticated: boolean,
+  variantId?: string | null,
 ): Promise<void> {
   const qty = Math.max(1, Math.floor(quantity || 1));
 
@@ -92,7 +107,11 @@ export async function addToCart(
     const res = await fetch('/api/cart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId: productRef, quantity: qty }),
+      body: JSON.stringify({
+        productId: productRef,
+        quantity: qty,
+        ...(variantId ? { variantId } : {}),
+      }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -100,8 +119,10 @@ export async function addToCart(
     }
   } else {
     const productId = await resolveProductId(productRef);
-    const existing = getGuestCart().find((e) => e.productId === productId);
-    upsertGuestCartItem(productId, (existing?.quantity || 0) + qty);
+    const existing = getGuestCart().find(
+      (e) => lineKey(e.productId, e.variantId) === lineKey(productId, variantId || undefined)
+    );
+    upsertGuestCartItem(productId, (existing?.quantity || 0) + qty, variantId || undefined);
   }
 
   notifyCartUpdated();
@@ -111,6 +132,7 @@ export async function setCartQuantity(
   productRef: string,
   quantity: number,
   isAuthenticated: boolean,
+  variantId?: string | null,
 ): Promise<void> {
   const qty = Math.max(0, Math.floor(quantity));
 
@@ -118,7 +140,11 @@ export async function setCartQuantity(
     const res = await fetch('/api/cart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId: productRef, quantity: qty }),
+      body: JSON.stringify({
+        productId: productRef,
+        quantity: qty,
+        ...(variantId ? { variantId } : {}),
+      }),
     });
     if (!res.ok) {
       const j = await res.json().catch(() => ({}));
@@ -126,8 +152,8 @@ export async function setCartQuantity(
     }
   } else {
     const productId = await resolveProductId(productRef);
-    if (qty <= 0) removeGuestCartItem(productId);
-    else upsertGuestCartItem(productId, qty);
+    if (qty <= 0) removeGuestCartItem(productId, variantId || undefined);
+    else upsertGuestCartItem(productId, qty, variantId || undefined);
   }
 
   notifyCartUpdated();
@@ -136,9 +162,11 @@ export async function setCartQuantity(
 export async function removeFromCart(
   productRef: string,
   isAuthenticated: boolean,
+  variantId?: string | null,
 ): Promise<void> {
   if (isAuthenticated) {
-    const res = await fetch(`/api/cart/${encodeURIComponent(productRef)}`, {
+    const qs = variantId ? `?variantId=${encodeURIComponent(variantId)}` : '';
+    const res = await fetch(`/api/cart/${encodeURIComponent(productRef)}${qs}`, {
       method: 'DELETE',
     });
     if (!res.ok) {
@@ -147,7 +175,7 @@ export async function removeFromCart(
     }
   } else {
     const productId = await resolveProductId(productRef).catch(() => productRef);
-    removeGuestCartItem(productId);
+    removeGuestCartItem(productId, variantId || undefined);
   }
 
   notifyCartUpdated();
@@ -159,14 +187,20 @@ export async function mergeGuestCartToServer(): Promise<boolean> {
   if (guest.length === 0) return false;
 
   for (const entry of guest) {
-    // Read current server qty and add guest qty
     const serverItems = await fetchServerCart();
-    const existing = serverItems.find((it) => it.productId === entry.productId);
+    const existing = serverItems.find(
+      (it) =>
+        lineKey(it.productId, it.variantId) === lineKey(entry.productId, entry.variantId)
+    );
     const nextQty = (existing?.quantity || 0) + entry.quantity;
     const res = await fetch('/api/cart', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ productId: entry.productId, quantity: nextQty }),
+      body: JSON.stringify({
+        productId: entry.productId,
+        quantity: nextQty,
+        ...(entry.variantId ? { variantId: entry.variantId } : {}),
+      }),
     });
     if (!res.ok) {
       throw new Error('Failed to merge guest cart');

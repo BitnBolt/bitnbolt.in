@@ -40,30 +40,32 @@ export function canManageAdmins(decoded: AdminAuth) {
 
 /** Restore stock for every line item on an order (full cancel). */
 export async function restoreOrderStock(
-  items: Array<{ productId: unknown; quantity: number }>,
-  ProductModel: { findByIdAndUpdate: (id: unknown, update: object, opts: object) => Promise<unknown> }
+  items: Array<{ productId: unknown; variantId?: unknown; quantity: number }>,
+  ProductModel: { findById: (id: unknown) => Promise<unknown> }
 ) {
+  const { adjustProductStock } = await import('@/lib/product-variants');
   for (const item of items) {
-    await ProductModel.findByIdAndUpdate(
-      item.productId,
-      { $inc: { stock: item.quantity } },
-      { new: true }
+    await adjustProductStock(
+      ProductModel as { findById: (id: unknown) => Promise<never> },
+      item,
+      'restore'
     );
   }
 }
 
 /** Restore stock only for items belonging to one vendor. */
 export async function restoreVendorOrderStock(
-  items: Array<{ productId: unknown; vendorId: unknown; quantity: number }>,
+  items: Array<{ productId: unknown; vendorId: unknown; variantId?: unknown; quantity: number }>,
   vendorId: string,
-  ProductModel: { findByIdAndUpdate: (id: unknown, update: object, opts: object) => Promise<unknown> }
+  ProductModel: { findById: (id: unknown) => Promise<unknown> }
 ) {
+  const { adjustProductStock } = await import('@/lib/product-variants');
   for (const item of items) {
     if (String(item.vendorId) !== vendorId) continue;
-    await ProductModel.findByIdAndUpdate(
-      item.productId,
-      { $inc: { stock: item.quantity } },
-      { new: true }
+    await adjustProductStock(
+      ProductModel as { findById: (id: unknown) => Promise<never> },
+      item,
+      'restore'
     );
   }
 }

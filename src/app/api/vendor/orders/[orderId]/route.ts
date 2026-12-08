@@ -225,9 +225,9 @@ export async function PATCH(
               shipping_state: '',
               shipping_email: '',
               shipping_phone: '',
-              order_items: vendorItems.map((item: { productId: { name: string; _id: string }; quantity: number; finalPrice: number; discount?: string }) => ({
+              order_items: vendorItems.map((item: { productId: { name: string; _id: string }; quantity: number; finalPrice: number; discount?: string; sku?: string; variantId?: string }) => ({
                 name: item.productId.name,
-                sku: String(item.productId._id),
+                sku: item.sku || String(item.variantId || item.productId._id),
                 units: item.quantity,
                 selling_price: item.finalPrice,
                 discount: item.discount || '',

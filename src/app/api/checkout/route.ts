@@ -13,19 +13,20 @@ import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 import Coupon, { computeCouponDiscount } from '@/models/Coupon';
 import bcrypt from 'bcryptjs';
 import { gramsToKg } from '@/lib/shipping-weight';
+import { normalizeCartRaw, cartLineKey } from '@/lib/cart-lines';
+import {
+  adjustProductStock,
+  findVariant,
+  resolveLinePricing,
+  resolveLineStock,
+} from '@/lib/product-variants';
 
-interface CheckoutProduct {
-  _id: string;
-  name: string;
-  slug: string;
-  images: string[];
-  finalPrice: number;
-  basePrice: number;
-  profitMargin: number;
-  discount: number;
-  vendorId: string;
-  stock: number;
-  shippingInfo?: { weight?: number };
+function attrsRecord(attributes: unknown): Record<string, string> {
+  if (!attributes) return {};
+  if (attributes instanceof Map) return Object.fromEntries(attributes.entries());
+  return Object.fromEntries(
+    Object.entries(attributes as Record<string, string>).map(([k, v]) => [String(k), String(v)])
+  );
 }
 
 export async function POST(req: Request) {
@@ -86,6 +87,9 @@ export async function POST(req: Request) {
         profitMargin: number;
         discount: number;
         finalPrice: number;
+        variantId?: string;
+        sku?: string;
+        variantAttributes?: Record<string, string>;
       };
       productMeta: {
         name: string;
@@ -93,21 +97,97 @@ export async function POST(req: Request) {
       };
     };
 
-    let user =
-      session?.user?.id
-        ? await User.findById(session.user.id).populate({
-            path: 'cart',
-            model: Product,
-            select:
-              'name slug images finalPrice basePrice profitMargin discount vendorId stock shippingInfo.weight',
-          })
-        : null;
+    let user = session?.user?.id ? await User.findById(session.user.id).select('cart phoneNumber') : null;
 
     const orderItemMap = new Map<string, OrderItemEntry>();
     const weightByProductId = new Map<string, number>();
 
+    const buildFromLines = async (
+      lines: Array<{ productId: string; variantId?: string; quantity: number }>,
+      requirePublished: boolean
+    ) => {
+      if (lines.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+      }
+
+      const productIds = [...new Set(lines.map((l) => l.productId))];
+      const filter: Record<string, unknown> = { _id: { $in: productIds } };
+      if (requirePublished) {
+        filter.isPublished = true;
+        filter.isSuspended = false;
+      }
+      const products = await Product.find(filter).select(
+        'name slug images finalPrice basePrice profitMargin discount vendorId stock shippingInfo.weight variants options'
+      );
+      const byId = new Map(products.map((p) => [String(p._id), p]));
+
+      for (const line of lines) {
+        const product = byId.get(line.productId);
+        if (!product) {
+          return NextResponse.json(
+            { message: 'One or more cart products are unavailable' },
+            { status: 400 }
+          );
+        }
+
+        const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
+        if (hasVariants && !line.variantId) {
+          return NextResponse.json(
+            { message: `Please select a variant for ${product.name}` },
+            { status: 400 }
+          );
+        }
+
+        const variant = findVariant(product, line.variantId);
+        if (hasVariants && !variant) {
+          return NextResponse.json(
+            { message: `Invalid variant for ${product.name}` },
+            { status: 400 }
+          );
+        }
+
+        const available = resolveLineStock(product, line.variantId);
+        if (available < line.quantity) {
+          return NextResponse.json(
+            {
+              message: `Insufficient stock for ${product.name}. Available: ${available}`,
+            },
+            { status: 400 }
+          );
+        }
+
+        const pricing = resolveLinePricing(product, line.variantId);
+        const key = cartLineKey(line.productId, line.variantId);
+        weightByProductId.set(line.productId, Number(product.shippingInfo?.weight) || 0);
+        orderItemMap.set(key, {
+          orderItem: {
+            productId: String(product._id),
+            vendorId: String(product.vendorId),
+            quantity: line.quantity,
+            basePrice: pricing.basePrice,
+            profitMargin: pricing.profitMargin,
+            discount: pricing.discount,
+            finalPrice: pricing.finalPrice,
+            ...(line.variantId
+              ? {
+                  variantId: line.variantId,
+                  sku: variant?.sku ? String(variant.sku) : undefined,
+                  variantAttributes: attrsRecord(variant?.attributes),
+                }
+              : {}),
+          },
+          productMeta: {
+            name: product.name,
+            stock: available,
+          },
+        });
+      }
+      return null;
+    };
+
     if (user) {
-      if (!user.cart || user.cart.length === 0) {
+      const lines = normalizeCartRaw(user.cart);
+      if (lines.length === 0) {
         return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
       }
 
@@ -116,45 +196,8 @@ export async function POST(req: Request) {
         user.phoneNumber = shippingPhone;
       }
 
-      const quantityMap = new Map<string, number>();
-      for (const entry of user.cart as Array<CheckoutProduct | string | { _id: string }>) {
-        const key =
-          typeof entry === 'string' ? entry : String((entry as { _id: string })._id);
-        if (!key) continue;
-        quantityMap.set(key, (quantityMap.get(key) || 0) + 1);
-      }
-
-      for (const product of user.cart as CheckoutProduct[]) {
-        const productId = String(product._id);
-        if (orderItemMap.has(productId)) continue;
-
-        const cartQuantity = quantityMap.get(productId) || 1;
-        if (product.stock < cartQuantity) {
-          return NextResponse.json(
-            {
-              message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
-            },
-            { status: 400 }
-          );
-        }
-
-        weightByProductId.set(productId, Number(product.shippingInfo?.weight) || 0);
-        orderItemMap.set(productId, {
-          orderItem: {
-            productId: product._id,
-            vendorId: product.vendorId,
-            quantity: cartQuantity,
-            basePrice: product.basePrice,
-            profitMargin: product.profitMargin,
-            discount: product.discount,
-            finalPrice: product.finalPrice,
-          },
-          productMeta: {
-            name: product.name,
-            stock: product.stock,
-          },
-        });
-      }
+      const err = await buildFromLines(lines, false);
+      if (err) return err;
     } else {
       const email =
         typeof guestEmail === 'string' ? guestEmail.trim().toLowerCase() : '';
@@ -166,58 +209,16 @@ export async function POST(req: Request) {
       }
 
       const rawItems = Array.isArray(guestItems) ? guestItems : [];
-      if (rawItems.length === 0) {
-        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-      }
-
-      const quantityMap = new Map<string, number>();
-      for (const entry of rawItems as Array<{ productId?: string; quantity?: number }>) {
-        const key = String(entry.productId || '');
-        if (!key) continue;
-        const qty = Math.max(1, Number(entry.quantity) || 1);
-        quantityMap.set(key, (quantityMap.get(key) || 0) + qty);
-      }
-
-      const productIds = [...quantityMap.keys()];
-      const products = await Product.find({
-        _id: { $in: productIds },
-        isPublished: true,
-        isSuspended: false,
-      }).select(
-        'name slug images finalPrice basePrice profitMargin discount vendorId stock shippingInfo.weight'
+      const lines = normalizeCartRaw(
+        rawItems.map((entry: { productId?: string; variantId?: string; quantity?: number }) => ({
+          productId: entry.productId,
+          variantId: entry.variantId,
+          quantity: entry.quantity,
+        }))
       );
 
-      if (products.length === 0) {
-        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-      }
-
-      for (const product of products) {
-        const cartQuantity = quantityMap.get(String(product._id)) || 1;
-        if (product.stock < cartQuantity) {
-          return NextResponse.json(
-            {
-              message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
-            },
-            { status: 400 }
-          );
-        }
-        weightByProductId.set(String(product._id), Number(product.shippingInfo?.weight) || 0);
-        orderItemMap.set(String(product._id), {
-          orderItem: {
-            productId: String(product._id),
-            vendorId: String(product.vendorId),
-            quantity: cartQuantity,
-            basePrice: product.basePrice,
-            profitMargin: product.profitMargin,
-            discount: product.discount,
-            finalPrice: product.finalPrice,
-          },
-          productMeta: {
-            name: product.name,
-            stock: product.stock,
-          },
-        });
-      }
+      const err = await buildFromLines(lines, true);
+      if (err) return err;
 
       user = await User.findOne({ email });
       if (!user) {
@@ -424,9 +425,7 @@ export async function POST(req: Request) {
 
     const restoreStock = async () => {
       for (const item of items) {
-        await Product.findByIdAndUpdate(item.productId, {
-          $inc: { stock: item.quantity },
-        });
+        await adjustProductStock(Product, item, 'restore');
       }
     };
 
@@ -446,14 +445,10 @@ export async function POST(req: Request) {
       await order.save();
     };
 
-    // Decrease stock for all products in the order
+    // Decrease stock for all products / variants in the order
     try {
       for (const item of items) {
-        await Product.findByIdAndUpdate(
-          item.productId,
-          { $inc: { stock: -item.quantity } },
-          { new: true }
-        );
+        await adjustProductStock(Product, item, 'reserve');
       }
     } catch (stockError) {
       console.error('Failed to update stock:', stockError);

@@ -7,6 +7,7 @@ import { filterKeyValuePairs, filterTextLines } from '@/lib/product-detail';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { validatePricingOrThrow } from '@/lib/product-pricing';
 import { sanitizeProductForVendor } from '@/lib/vendor-pricing-visibility';
+import { normalizeOptions, normalizeVariants, sumActiveVariantStock } from '@/lib/product-variants';
 
 export async function POST(request: NextRequest) {
   try {
@@ -126,12 +127,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const options = normalizeOptions(productData.options);
+    const variants = normalizeVariants(productData.variants, Number(productData.basePrice));
+    const stock =
+      variants.length > 0
+        ? sumActiveVariantStock(variants)
+        : Math.max(0, Math.floor(Number(productData.stock) || 0));
+
     const product = new Product({
       ...productData,
       whatsInTheBox: filterTextLines(productData.whatsInTheBox),
       aboutItem: filterTextLines(productData.aboutItem),
       features: filterKeyValuePairs(productData.features),
       specifications: filterKeyValuePairs(productData.specifications),
+      options,
+      variants,
+      stock,
       slug,
       vendorId: tokenPayload.vendorId,
       profitMargin,

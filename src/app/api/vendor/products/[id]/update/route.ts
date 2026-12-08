@@ -7,6 +7,7 @@ import { filterKeyValuePairs, filterTextLines } from '@/lib/product-detail';
 import { syncProductToAlgolia } from '@/lib/algolia-sync';
 import { validatePricingOrThrow } from '@/lib/product-pricing';
 import { sanitizeProductForVendor } from '@/lib/vendor-pricing-visibility';
+import { normalizeOptions, normalizeVariants, sumActiveVariantStock } from '@/lib/product-variants';
 
 const VENDOR_LOCKED_FIELDS = [
   'profitMargin',
@@ -71,6 +72,16 @@ export async function PUT(
     }
     if (body.specifications !== undefined) {
       body.specifications = filterKeyValuePairs(body.specifications);
+    }
+
+    if (body.options !== undefined) {
+      body.options = normalizeOptions(body.options);
+    }
+    if (body.variants !== undefined) {
+      body.variants = normalizeVariants(body.variants, Number(body.basePrice ?? product.basePrice));
+      body.stock = body.variants.length > 0
+        ? sumActiveVariantStock(body.variants)
+        : Math.max(0, Math.floor(Number(body.stock ?? product.stock) || 0));
     }
 
     if (product.images && product.images.length > 0 && body.images) {

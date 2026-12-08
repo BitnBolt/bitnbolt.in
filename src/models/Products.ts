@@ -1,5 +1,21 @@
 import mongoose from 'mongoose';
 import { calculateFinalPrice, isValidCustomerPrice } from '@/lib/product-pricing';
+import { sumActiveVariantStock } from '@/lib/product-variants';
+
+export interface IProductVariant {
+    _id: mongoose.Types.ObjectId;
+    sku: string;
+    attributes: Map<string, string> | Record<string, string>;
+    basePrice?: number;
+    stock: number;
+    images: string[];
+    isActive: boolean;
+}
+
+export interface IProductOption {
+    name: string;
+    values: string[];
+}
 
 export interface IProduct extends mongoose.Document {
     name: string;
@@ -23,7 +39,10 @@ export interface IProduct extends mongoose.Document {
     minimumOrderQuantity: number;
     tags: string[];
     vendorId: mongoose.Types.ObjectId;  // References Vendor
-    variants?: mongoose.Types.ObjectId[];
+    /** Option axes used to build the SKU matrix, e.g. Color / Size */
+    options: IProductOption[];
+    /** Embedded sellable SKUs. Empty = simple product using top-level stock/price. */
+    variants: IProductVariant[];
     rating: {
         average: number;
         count: number;
@@ -148,9 +167,32 @@ const productSchema = new mongoose.Schema<IProduct>({
         ref: 'Vendor',
         required: [true, 'Vendor ID is required'],
     },
+    options: [{
+        name: { type: String, trim: true, required: true },
+        values: [{ type: String, trim: true }],
+    }],
     variants: [{
-        type: mongoose.Schema.Types.ObjectId,
-        ref: 'Product',
+        sku: { type: String, trim: true, required: true },
+        attributes: {
+            type: Map,
+            of: String,
+            default: {},
+        },
+        basePrice: {
+            type: Number,
+            min: [0, 'Variant base price cannot be negative'],
+        },
+        stock: {
+            type: Number,
+            required: true,
+            min: [0, 'Variant stock cannot be negative'],
+            default: 0,
+        },
+        images: [{ type: String }],
+        isActive: {
+            type: Boolean,
+            default: true,
+        },
     }],
     rating: {
         average: {
@@ -275,6 +317,20 @@ productSchema.pre('save', function(next) {
         ));
     }
 
+    if (Array.isArray(this.variants) && this.variants.length > 0) {
+        for (const variant of this.variants) {
+            const override = Number(variant.basePrice);
+            if (Number.isFinite(override) && override > 0) {
+                if (!isValidCustomerPrice(override, this.profitMargin, this.discount)) {
+                    return next(new Error(
+                        `Variant ${variant.sku}: final price must stay above base ₹${override}. Reduce discount or increase margin.`
+                    ));
+                }
+            }
+        }
+        this.stock = sumActiveVariantStock(this.variants);
+    }
+
     const now = new Date();
     this.updatedAt = new Date(now.getTime() + (5.5 * 60 * 60 * 1000)); // Add 5.5 hours for IST
     next();
@@ -284,7 +340,7 @@ productSchema.index({ name: 'text', description: 'text', tags: 'text' });
 productSchema.index({ slug: 1 }, { unique: true });
 productSchema.index({ category: 1, subCategory: 1 });
 productSchema.index({ vendorId: 1 });
-productSchema.index({ parentProductId: 1 });  // Index for variant lookups
+productSchema.index({ 'variants.sku': 1 });
 productSchema.index({ isFeatured: 1 });
 productSchema.index({ isPublished: 1, isSuspended: 1 });
 
