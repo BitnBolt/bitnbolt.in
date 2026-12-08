@@ -8,6 +8,8 @@ import Image from 'next/image';
 import AuthPageShell from '@/components/skeletons/AuthPageShell';
 import CheckoutSkeleton, { OrderSummarySkeleton } from '@/components/skeletons/CheckoutSkeleton';
 import { PAGE_TOP } from '@/lib/layout';
+import { clearGuestCart, getGuestCart } from '@/lib/guest-cart';
+import { getCartItems } from '@/lib/client-cart';
 
 type CartItem = {
   productId: string;
@@ -33,6 +35,11 @@ export default function CheckoutPage() {
   const [deliveryLoading, setDeliveryLoading] = useState(false);
   const [payment, setPayment] = useState('cod');
   const [useSameAddress, setUseSameAddress] = useState(true);
+  const [guestEmail, setGuestEmail] = useState('');
+  const [couponCode, setCouponCode] = useState('');
+  const [couponDiscount, setCouponDiscount] = useState(0);
+  const [couponMessage, setCouponMessage] = useState<string | null>(null);
+  const isGuest = status === 'unauthenticated';
   const [shippingAddress, setShippingAddress] = useState({
     fullName: '',
     phoneNumber: '',
@@ -66,6 +73,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           deliveryPincode: pincode,
           paymentMethod: payment,
+          guestItems: status !== 'authenticated' ? getGuestCart() : undefined,
         }),
       });
 
@@ -81,7 +89,7 @@ export default function CheckoutPage() {
     } finally {
       setDeliveryLoading(false);
     }
-  }, [items.length, payment]);
+  }, [items.length, payment, status]);
 
   const fetchUserProfile = useCallback(async () => {
     try {
@@ -122,20 +130,17 @@ export default function CheckoutPage() {
   }, [session, calculateDeliveryCost]);
 
 
-  // Redirect if not authenticated
+  // Fetch cart items (auth or guest) and profile when signed in
   useEffect(() => {
-    if (status === 'unauthenticated') {
-      router.push('/auth/signin');
-    }
-  }, [status, router]);
-
-  // Fetch cart items and user profile
-  useEffect(() => {
+    if (status === 'loading') return;
+    fetchCart();
     if (session?.user?.id) {
-      fetchCart();
       fetchUserProfile();
+    } else {
+      setProfileLoaded(true);
+      setCartLoading(false);
     }
-  }, [session, fetchUserProfile]);
+  }, [session, status, fetchUserProfile]);
 
   // Recalculate delivery cost when payment method changes
   useEffect(() => {
@@ -167,20 +172,40 @@ export default function CheckoutPage() {
     try {
       setCartLoading(true);
       setError(null);
-      const res = await fetch('/api/cart');
-      if (!res.ok) throw new Error('Failed to load cart');
-      const data = await res.json() as { items: CartItem[] };
-      // Deduplicate on productId, using server-provided quantity (same as cart page)
-      const byId = new Map<string, CartItem>();
-      for (const it of data.items || []) {
-        const key = it.productId;
-        if (!byId.has(key)) byId.set(key, it);
-      }
-      setItems(Array.from(byId.values()));
+      const cartItems = await getCartItems(status === 'authenticated');
+      setItems(cartItems);
     } catch (e: unknown) {
       setError((e as Error)?.message || 'Something went wrong');
     } finally {
       setCartLoading(false);
+    }
+  };
+
+  const applyCoupon = async () => {
+    setCouponMessage(null);
+    setCouponDiscount(0);
+    const code = couponCode.trim();
+    if (!code) {
+      setCouponMessage('Enter a coupon code');
+      return;
+    }
+    const itemsTotal = items.reduce((sum, it) => sum + it.product.finalPrice * it.quantity, 0);
+    try {
+      const res = await fetch('/api/coupons/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code, itemsTotal }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setCouponMessage(data.message || 'Invalid coupon');
+        return;
+      }
+      setCouponDiscount(data.coupon.discountAmount || 0);
+      setCouponCode(data.coupon.code);
+      setCouponMessage(`Coupon applied: −₹${Number(data.coupon.discountAmount).toFixed(2)}`);
+    } catch {
+      setCouponMessage('Failed to validate coupon');
     }
   };
 
@@ -223,6 +248,14 @@ export default function CheckoutPage() {
         return;
       }
 
+      if (isGuest) {
+        const email = guestEmail.trim();
+        if (!email || !email.includes('@')) {
+          setError('Please enter a valid email for order updates');
+          return;
+        }
+      }
+
       if (!useSameAddress && (!billingAddress.fullName || 
           !billingAddress.addressLine1 || !billingAddress.city || 
           !billingAddress.state || !billingAddress.pincode)) {
@@ -245,6 +278,9 @@ export default function CheckoutPage() {
         billingAddress: normalizedBilling,
         paymentMethod: payment,
         useSameAddress,
+        couponCode: couponCode.trim() || undefined,
+        guestEmail: isGuest ? guestEmail.trim() : undefined,
+        guestItems: isGuest ? getGuestCart() : undefined,
       };
 
       const res = await fetch('/api/checkout', {
@@ -257,6 +293,10 @@ export default function CheckoutPage() {
 
       if (!res.ok) {
         throw new Error(data.message || 'Checkout failed');
+      }
+
+      if (isGuest) {
+        clearGuestCart();
       }
 
       if (payment === 'online' && data.cashfreeOrder?.paymentSessionId) {
@@ -354,6 +394,10 @@ export default function CheckoutPage() {
             setError(verifyData.message || 'Payment verification failed. Stock has been restored.');
           }
         }
+      } else if (isGuest) {
+        setError(null);
+        alert(`Order ${data.orderId} placed successfully. Sign in with ${guestEmail.trim()} later to track it.`);
+        router.push('/product');
       } else {
         // COD order
         router.push(`/orders/${data.orderId}?success=true`);
@@ -366,12 +410,19 @@ export default function CheckoutPage() {
   };
 
 
-  const { subtotal, estimatedTax, shipping, total } = (() => {
+  const { subtotal, estimatedTax, shipping, discount, total } = (() => {
     const st = items.reduce((sum, it) => sum + it.product.finalPrice * it.quantity, 0);
     const tax = Math.round(st * 0.18 * 100) / 100; // 18% GST
     // Always use calculated delivery cost from Shiprocket, fallback to 0 if not calculated yet
     const ship = deliveryCost !== null ? deliveryCost : 0;
-    return { subtotal: st, estimatedTax: tax, shipping: ship, total: st + tax + ship };
+    const discount = couponDiscount || 0;
+    return {
+      subtotal: st,
+      estimatedTax: tax,
+      shipping: ship,
+      discount,
+      total: Math.max(0, st + tax + ship - discount),
+    };
   })();
 
   if (status === 'loading') {
@@ -380,10 +431,6 @@ export default function CheckoutPage() {
         <CheckoutSkeleton />
       </AuthPageShell>
     );
-  }
-
-  if (!session) {
-    return null;
   }
 
   return (
@@ -399,11 +446,31 @@ export default function CheckoutPage() {
               </div>
             )}
 
+            {isGuest && (
+              <div className="bg-amber-50 border border-amber-200 text-amber-900 px-3 sm:px-4 py-2.5 sm:py-3 rounded-lg text-sm">
+                Checking out as a guest. Enter your email below — you can sign in later with the same email to track orders.
+              </div>
+            )}
+
+            {isGuest && (
+              <div>
+                <h2 className="text-lg sm:text-xl font-bold mb-3 sm:mb-4">Contact email</h2>
+                <input
+                  type="email"
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-sm"
+                  required
+                />
+              </div>
+            )}
+
             {/* Shipping Address */}
             <div>
               <div className="flex items-center justify-between mb-3 sm:mb-4 gap-2">
                 <h2 className="text-lg sm:text-xl font-bold">Shipping Address</h2>
-                {profileLoaded && (
+                {profileLoaded && session && (
                   <button
                     type="button"
                     onClick={async () => {
@@ -663,6 +730,31 @@ export default function CheckoutPage() {
                   <span className="text-gray-500 text-xs sm:text-sm">Enter pincode to calculate</span>
                 )}
               </span>
+            </div>
+            <div className="space-y-2">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponCode}
+                  onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
+                  placeholder="Coupon code"
+                  className="flex-1 rounded-lg border border-gray-200 px-3 py-2 text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={applyCoupon}
+                  className="px-3 py-2 text-sm rounded-lg border border-gray-300 hover:bg-gray-50"
+                >
+                  Apply
+                </button>
+              </div>
+              {couponMessage && <p className="text-xs text-gray-600">{couponMessage}</p>}
+              {discount > 0 && (
+                <div className="flex items-center justify-between text-sm text-green-700">
+                  <span>Discount</span>
+                  <span>−₹{discount.toFixed(2)}</span>
+                </div>
+              )}
             </div>
             {deliveryCost !== null && deliveryCost > 0 && (
               <div className="text-xs text-gray-500 bg-gray-50 p-2 rounded hidden sm:block">

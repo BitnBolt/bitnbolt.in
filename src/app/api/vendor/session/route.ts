@@ -98,6 +98,7 @@ export async function GET(request: NextRequest) {
           gstNumber: vendor.gstNumber,
           profileImage: vendor.profileImage,
           pickupAddresses,
+          payoutAccount: vendor.payoutAccount,
           emailVerified: vendor.emailVerified,
           phoneVerified: vendor.phoneVerified,
           approved: vendor.approved,

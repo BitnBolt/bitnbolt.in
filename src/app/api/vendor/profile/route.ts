@@ -24,7 +24,7 @@ export async function PUT(request: NextRequest) {
       );
     }
 
-    const { seller_name, shopName, gstNumber } = await request.json();
+    const { seller_name, shopName, gstNumber, payoutAccount } = await request.json();
 
     // Validate required fields
     if (!seller_name || !shopName) {
@@ -75,6 +75,41 @@ export async function PUT(request: NextRequest) {
     vendor.seller_name = seller_name.trim();
     vendor.shopName = shopName.trim();
     vendor.gstNumber = gstNumber ? gstNumber.trim() : undefined;
+
+    if (payoutAccount && typeof payoutAccount === 'object') {
+      const accountHolder = String(payoutAccount.accountHolder || '').trim();
+      const accountNumber = String(payoutAccount.accountNumber || '').replace(/\s/g, '');
+      const ifsc = String(payoutAccount.ifsc || '').trim().toUpperCase();
+      const upiId = String(payoutAccount.upiId || '').trim();
+      const bankName = String(payoutAccount.bankName || '').trim();
+
+      if (accountHolder || accountNumber || ifsc || upiId) {
+        if (!accountHolder || !accountNumber || !ifsc) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: 'Payout account requires account holder, account number, and IFSC',
+            },
+            { status: 400 }
+          );
+        }
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) {
+          return NextResponse.json(
+            { success: false, message: 'Invalid IFSC format' },
+            { status: 400 }
+          );
+        }
+        vendor.payoutAccount = {
+          accountHolder,
+          accountNumber,
+          ifsc,
+          upiId: upiId || undefined,
+          bankName: bankName || undefined,
+          updatedAt: new Date(),
+        };
+      }
+    }
+
     vendor.updatedAt = new Date();
 
     await vendor.save();
@@ -92,6 +127,7 @@ export async function PUT(request: NextRequest) {
           gstNumber: vendor.gstNumber,
           profileImage: vendor.profileImage,
           pickupAddresses: vendor.pickupAddresses,
+          payoutAccount: vendor.payoutAccount,
           emailVerified: vendor.emailVerified,
           phoneVerified: vendor.phoneVerified,
           approved: vendor.approved,
@@ -153,6 +189,7 @@ export async function GET(request: NextRequest) {
           gstNumber: vendor.gstNumber,
           profileImage: vendor.profileImage,
           pickupAddresses: vendor.pickupAddresses,
+          payoutAccount: vendor.payoutAccount,
           emailVerified: vendor.emailVerified,
           phoneVerified: vendor.phoneVerified,
           approved: vendor.approved,

@@ -57,10 +57,6 @@ export default function CartPage() {
   };
 
   const handleCheckout = () => {
-    if (!isAuthenticated) {
-      router.push(`/auth/signin?callbackUrl=${encodeURIComponent('/checkout')}`);
-      return;
-    }
     router.push('/checkout');
   };
 

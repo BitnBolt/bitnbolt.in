@@ -10,6 +10,8 @@ import Vendor from '@/models/Vendor';
 import { getShiprocketDeliveryCost } from '@/lib/shiprocket';
 import { getAppBaseUrl, getCashfreeClient, getCashfreeMode } from '@/lib/cashfree';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
+import Coupon, { computeCouponDiscount } from '@/models/Coupon';
+import bcrypt from 'bcryptjs';
 
 interface CheckoutProduct {
   _id: string;
@@ -27,16 +29,16 @@ interface CheckoutProduct {
 export async function POST(req: Request) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
-      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-    }
 
     const body = await req.json();
     const { 
       shippingAddress, 
       billingAddress, 
       paymentMethod,
-      useSameAddress = true 
+      useSameAddress = true,
+      couponCode,
+      guestEmail,
+      guestItems,
     } = body;
 
     // Validate required fields
@@ -73,25 +75,6 @@ export async function POST(req: Request) {
 
     await connectDB();
 
-    // Get user and cart items
-    const user = await User.findById(session.user.id)
-      .populate({ 
-        path: 'cart', 
-        model: Product, 
-        select: 'name slug images finalPrice basePrice profitMargin discount vendorId stock' 
-      });
-
-    if (!user || !user.cart || user.cart.length === 0) {
-      return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-    }
-
-    // Keep profile phone in sync for future checkouts (avoid saving populated cart)
-    if (!user.phoneNumber || String(user.phoneNumber).replace(/\D/g, '').slice(-10) !== shippingPhone) {
-      await User.updateOne({ _id: user._id }, { $set: { phoneNumber: shippingPhone } });
-      user.phoneNumber = shippingPhone;
-    }
-
-    // Consolidate cart items and validate stock
     type OrderItemEntry = {
       orderItem: {
         productId: string;
@@ -108,48 +91,151 @@ export async function POST(req: Request) {
       };
     };
 
+    let user =
+      session?.user?.id
+        ? await User.findById(session.user.id).populate({
+            path: 'cart',
+            model: Product,
+            select: 'name slug images finalPrice basePrice profitMargin discount vendorId stock',
+          })
+        : null;
+
     const orderItemMap = new Map<string, OrderItemEntry>();
 
-    // Cart stores duplicate product ObjectIds as quantity — count once, never re-add in the loop
-    const quantityMap = new Map<string, number>();
-    for (const entry of user.cart as Array<CheckoutProduct | string | { _id: string }>) {
-      const key =
-        typeof entry === 'string'
-          ? entry
-          : String((entry as { _id: string })._id);
-      if (!key) continue;
-      quantityMap.set(key, (quantityMap.get(key) || 0) + 1);
-    }
-
-    for (const product of user.cart as CheckoutProduct[]) {
-      const productId = String(product._id);
-      if (orderItemMap.has(productId)) continue; // already counted via quantityMap
-
-      const cartQuantity = quantityMap.get(productId) || 1;
-      if (product.stock < cartQuantity) {
-        return NextResponse.json({
-          message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
-        }, { status: 400 });
+    if (user) {
+      if (!user.cart || user.cart.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
       }
 
-      orderItemMap.set(productId, {
-        orderItem: {
-          productId: product._id,
-          vendorId: product.vendorId,
-          quantity: cartQuantity,
-          basePrice: product.basePrice,
-          profitMargin: product.profitMargin,
-          discount: product.discount,
-          finalPrice: product.finalPrice,
-        },
-        productMeta: {
-          name: product.name,
-          stock: product.stock,
-        },
-      });
+      if (!user.phoneNumber || String(user.phoneNumber).replace(/\D/g, '').slice(-10) !== shippingPhone) {
+        await User.updateOne({ _id: user._id }, { $set: { phoneNumber: shippingPhone } });
+        user.phoneNumber = shippingPhone;
+      }
+
+      const quantityMap = new Map<string, number>();
+      for (const entry of user.cart as Array<CheckoutProduct | string | { _id: string }>) {
+        const key =
+          typeof entry === 'string' ? entry : String((entry as { _id: string })._id);
+        if (!key) continue;
+        quantityMap.set(key, (quantityMap.get(key) || 0) + 1);
+      }
+
+      for (const product of user.cart as CheckoutProduct[]) {
+        const productId = String(product._id);
+        if (orderItemMap.has(productId)) continue;
+
+        const cartQuantity = quantityMap.get(productId) || 1;
+        if (product.stock < cartQuantity) {
+          return NextResponse.json(
+            {
+              message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
+            },
+            { status: 400 }
+          );
+        }
+
+        orderItemMap.set(productId, {
+          orderItem: {
+            productId: product._id,
+            vendorId: product.vendorId,
+            quantity: cartQuantity,
+            basePrice: product.basePrice,
+            profitMargin: product.profitMargin,
+            discount: product.discount,
+            finalPrice: product.finalPrice,
+          },
+          productMeta: {
+            name: product.name,
+            stock: product.stock,
+          },
+        });
+      }
+    } else {
+      const email =
+        typeof guestEmail === 'string' ? guestEmail.trim().toLowerCase() : '';
+      if (!email || !email.includes('@')) {
+        return NextResponse.json(
+          { message: 'Email is required for guest checkout' },
+          { status: 400 }
+        );
+      }
+
+      const rawItems = Array.isArray(guestItems) ? guestItems : [];
+      if (rawItems.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+      }
+
+      const quantityMap = new Map<string, number>();
+      for (const entry of rawItems as Array<{ productId?: string; quantity?: number }>) {
+        const key = String(entry.productId || '');
+        if (!key) continue;
+        const qty = Math.max(1, Number(entry.quantity) || 1);
+        quantityMap.set(key, (quantityMap.get(key) || 0) + qty);
+      }
+
+      const productIds = [...quantityMap.keys()];
+      const products = await Product.find({
+        _id: { $in: productIds },
+        isPublished: true,
+        isSuspended: false,
+      }).select('name slug images finalPrice basePrice profitMargin discount vendorId stock');
+
+      if (products.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+      }
+
+      for (const product of products) {
+        const cartQuantity = quantityMap.get(String(product._id)) || 1;
+        if (product.stock < cartQuantity) {
+          return NextResponse.json(
+            {
+              message: `Insufficient stock for ${product.name}. Available: ${product.stock}`,
+            },
+            { status: 400 }
+          );
+        }
+        orderItemMap.set(String(product._id), {
+          orderItem: {
+            productId: String(product._id),
+            vendorId: String(product.vendorId),
+            quantity: cartQuantity,
+            basePrice: product.basePrice,
+            profitMargin: product.profitMargin,
+            discount: product.discount,
+            finalPrice: product.finalPrice,
+          },
+          productMeta: {
+            name: product.name,
+            stock: product.stock,
+          },
+        });
+      }
+
+      user = await User.findOne({ email });
+      if (!user) {
+        const hashed = await bcrypt.hash(`guest-${Date.now()}-${Math.random()}`, 10);
+        user = await User.create({
+          name: shippingAddress.fullName || 'Guest',
+          email,
+          password: hashed,
+          phoneNumber: shippingPhone,
+          emailVerified: false,
+          cart: [],
+        });
+      } else if (
+        !user.phoneNumber ||
+        String(user.phoneNumber).replace(/\D/g, '').slice(-10) !== shippingPhone
+      ) {
+        await User.updateOne({ _id: user._id }, { $set: { phoneNumber: shippingPhone } });
+        user.phoneNumber = shippingPhone;
+      }
     }
 
     const items = Array.from(orderItemMap.values()).map((entry) => entry.orderItem);
+
+    if (!user) {
+      return NextResponse.json({ message: 'Unable to resolve customer account' }, { status: 500 });
+    }
 
     // Calculate order summary
     const itemsTotal = items.reduce((sum, item) => sum + (item.finalPrice * item.quantity), 0);
@@ -256,7 +342,35 @@ export async function POST(req: Request) {
 
     const shippingCharge = totalShippingCharge;
     const tax = Math.round(itemsTotal * 0.18 * 100) / 100; // 18% GST
-    const totalAmount = itemsTotal + shippingCharge + tax;
+
+    let discountAmount = 0;
+    let appliedCouponCode: string | undefined;
+    const requestedCode =
+      typeof couponCode === 'string' ? couponCode.trim().toUpperCase() : '';
+    if (requestedCode) {
+      const coupon = await Coupon.findOne({ code: requestedCode, isActive: true });
+      if (!coupon) {
+        return NextResponse.json({ message: 'Invalid coupon code' }, { status: 400 });
+      }
+      if (coupon.expiresAt && coupon.expiresAt.getTime() < Date.now()) {
+        return NextResponse.json({ message: 'This coupon has expired' }, { status: 400 });
+      }
+      if (coupon.usageLimit != null && coupon.usedCount >= coupon.usageLimit) {
+        return NextResponse.json({ message: 'This coupon has reached its usage limit' }, { status: 400 });
+      }
+      if (itemsTotal < coupon.minOrderAmount) {
+        return NextResponse.json(
+          { message: `Minimum order amount is ₹${coupon.minOrderAmount}` },
+          { status: 400 }
+        );
+      }
+      discountAmount = computeCouponDiscount(coupon, itemsTotal);
+      appliedCouponCode = coupon.code;
+      coupon.usedCount += 1;
+      await coupon.save();
+    }
+
+    const totalAmount = Math.max(0, itemsTotal + shippingCharge + tax - discountAmount);
 
     // Generate order ID
     const orderId = `BB-${new Date().getFullYear()}-${String(Date.now()).slice(-6)}`;
@@ -276,6 +390,8 @@ export async function POST(req: Request) {
         itemsTotal,
         shippingCharge,
         tax,
+        discount: discountAmount,
+        couponCode: appliedCouponCode,
         totalAmount,
       },
       deliveryDetails: {

@@ -11,12 +11,9 @@ import { getShiprocketDeliveryCost } from '@/lib/shiprocket';
 export async function POST(req: Request) {
   try {
     const session = (await getServerSession(authOptions)) as Session | null;
-    if (!session?.user?.id) {
-      return NextResponse.json({ message: 'Unauthorized' }, { status: 401 });
-    }
 
     const body = await req.json();
-    const { deliveryPincode, paymentMethod = 'cod' } = body;
+    const { deliveryPincode, paymentMethod = 'cod', guestItems } = body;
 
     if (!deliveryPincode) {
       return NextResponse.json({ 
@@ -26,26 +23,72 @@ export async function POST(req: Request) {
 
     await connectDB();
 
-    // Get user's cart items
-    const user = await User.findById(session.user.id)
-      .populate({ 
-        path: 'cart', 
-        model: Product, 
-        select: 'name finalPrice vendorId weight' 
+    const vendorItems = new Map<
+      string,
+      Array<{ _id: string; name: string; finalPrice: number; vendorId: string; weight?: number; quantity?: number }>
+    >();
+
+    if (session?.user?.id) {
+      const user = await User.findById(session.user.id).populate({
+        path: 'cart',
+        model: Product,
+        select: 'name finalPrice vendorId weight',
       });
 
-    if (!user || !user.cart || user.cart.length === 0) {
-      return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
-    }
-
-    // Group items by vendor
-    const vendorItems = new Map<string, Array<{ _id: string; name: string; finalPrice: number; vendorId: string; weight?: number }>>();
-    for (const product of user.cart as Array<{ _id: string; name: string; finalPrice: number; vendorId: string; weight?: number }>) {
-      const vendorId = String(product.vendorId);
-      if (!vendorItems.has(vendorId)) {
-        vendorItems.set(vendorId, []);
+      if (!user || !user.cart || user.cart.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
       }
-      vendorItems.get(vendorId)!.push(product);
+
+      for (const product of user.cart as Array<{
+        _id: string;
+        name: string;
+        finalPrice: number;
+        vendorId: string;
+        weight?: number;
+      }>) {
+        const vendorId = String(product.vendorId);
+        if (!vendorItems.has(vendorId)) {
+          vendorItems.set(vendorId, []);
+        }
+        vendorItems.get(vendorId)!.push(product);
+      }
+    } else {
+      const rawItems = Array.isArray(guestItems) ? guestItems : [];
+      if (rawItems.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+      }
+
+      const quantityMap = new Map<string, number>();
+      for (const entry of rawItems as Array<{ productId?: string; quantity?: number }>) {
+        const key = String(entry.productId || '');
+        if (!key) continue;
+        quantityMap.set(key, (quantityMap.get(key) || 0) + Math.max(1, Number(entry.quantity) || 1));
+      }
+
+      const products = await Product.find({
+        _id: { $in: [...quantityMap.keys()] },
+        isPublished: true,
+        isSuspended: false,
+      }).select('name finalPrice vendorId weight');
+
+      if (products.length === 0) {
+        return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
+      }
+
+      for (const product of products) {
+        const vendorId = String(product.vendorId);
+        if (!vendorItems.has(vendorId)) {
+          vendorItems.set(vendorId, []);
+        }
+        vendorItems.get(vendorId)!.push({
+          _id: String(product._id),
+          name: product.name,
+          finalPrice: product.finalPrice,
+          vendorId,
+          weight: (product as { weight?: number }).weight,
+          quantity: quantityMap.get(String(product._id)) || 1,
+        });
+      }
     }
 
     // Get vendors with pickup addresses

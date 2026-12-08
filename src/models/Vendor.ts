@@ -19,6 +19,14 @@ export interface IVendor extends mongoose.Document {
         landmark?: string;
     };
     shiprocketPickupId?: string;
+    payoutAccount?: {
+        accountHolder: string;
+        accountNumber: string;
+        ifsc: string;
+        upiId?: string;
+        bankName?: string;
+        updatedAt?: Date;
+    };
     approved: boolean;
     suspended: boolean;
     suspensionReason?: string;
@@ -92,6 +100,14 @@ const vendorSchema = new mongoose.Schema<IVendor>({
     shiprocketPickupId: {
         type: String,
         default: null,
+    },
+    payoutAccount: {
+        accountHolder: { type: String },
+        accountNumber: { type: String },
+        ifsc: { type: String },
+        upiId: { type: String },
+        bankName: { type: String },
+        updatedAt: { type: Date },
     },
     approved: {
         type: Boolean,

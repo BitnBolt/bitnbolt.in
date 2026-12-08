@@ -52,7 +52,9 @@ export interface IOrder extends mongoose.Document {
         itemsTotal: number;      // Sum of all items' finalPrice * quantity
         shippingCharge: number;
         tax: number;
-        totalAmount: number;     // itemsTotal + shippingCharge + tax
+        discount?: number;
+        couponCode?: string;
+        totalAmount: number;     // itemsTotal + shippingCharge + tax - discount
     };
     status: 'pending' | 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' | 'returned';
     statusHistory: Array<{
@@ -270,6 +272,12 @@ const orderSchema = new mongoose.Schema<IOrder>({
             type: Number,
             required: true,
         },
+        discount: {
+            type: Number,
+            default: 0,
+            min: 0,
+        },
+        couponCode: String,
         totalAmount: {
             type: Number,
             required: true,

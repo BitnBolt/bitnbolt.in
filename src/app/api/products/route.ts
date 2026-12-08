@@ -8,10 +8,12 @@ export async function GET(req: Request) {
 
     const { searchParams } = new URL(req.url);
     const dealsOnly = searchParams.get('deals') === '1' || searchParams.get('deals') === 'true';
+    const featuredOnly =
+      searchParams.get('featured') === '1' || searchParams.get('featured') === 'true';
     const page = Math.max(1, parseInt(searchParams.get('page') || '1', 10));
     const pageSize = Math.min(
       50,
-      Math.max(1, parseInt(searchParams.get('pageSize') || (dealsOnly ? '4' : '6'), 10))
+      Math.max(1, parseInt(searchParams.get('pageSize') || (dealsOnly || featuredOnly ? '4' : '6'), 10))
     );
     const category = searchParams.get('category');
     const q = searchParams.get('q');
@@ -21,6 +23,9 @@ export async function GET(req: Request) {
     const filter: Record<string, unknown> = { isPublished: true, isSuspended: false };
     if (dealsOnly) {
       filter.discount = { $gt: 0 };
+    }
+    if (featuredOnly) {
+      filter.isFeatured = true;
     }
     if (category && category !== 'All') {
       filter.category = category;

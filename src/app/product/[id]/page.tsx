@@ -10,6 +10,7 @@ import { filterKeyValuePairs, filterTextLines, hasKeyValuePairs, hasTextLines } 
 import { PAGE_TOP } from '@/lib/layout';
 import { addToCart, getCartItems, removeFromCart } from '@/lib/client-cart';
 import ProductDetailSkeleton from '@/components/skeletons/ProductDetailSkeleton';
+import ProductReviews from '@/components/ProductReviews';
 
 type ProductDoc = {
   _id: string;
@@ -589,6 +590,12 @@ export default function ProductViewPage() {
             </div>
           </div>
         </div>
+
+        <ProductReviews
+          productId={product.slug || product._id}
+          initialAverage={product.rating?.average || 0}
+          initialCount={product.rating?.count || 0}
+        />
       </section>
       <Footer />
     </main>
