@@ -7,6 +7,16 @@ import User from '@/models/User';
 import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
 import { getShiprocketDeliveryCost } from '@/lib/shiprocket';
+import { gramsToKg } from '@/lib/shipping-weight';
+
+type CartLine = {
+  _id: string;
+  name: string;
+  finalPrice: number;
+  vendorId: string;
+  shippingInfo?: { weight?: number };
+  quantity: number;
+};
 
 export async function POST(req: Request) {
   try {
@@ -16,41 +26,57 @@ export async function POST(req: Request) {
     const { deliveryPincode, paymentMethod = 'cod', guestItems } = body;
 
     if (!deliveryPincode) {
-      return NextResponse.json({ 
-        message: 'Delivery pincode is required' 
-      }, { status: 400 });
+      return NextResponse.json(
+        { message: 'Delivery pincode is required' },
+        { status: 400 }
+      );
     }
 
     await connectDB();
 
-    const vendorItems = new Map<
-      string,
-      Array<{ _id: string; name: string; finalPrice: number; vendorId: string; weight?: number; quantity?: number }>
-    >();
+    const vendorItems = new Map<string, CartLine[]>();
 
     if (session?.user?.id) {
       const user = await User.findById(session.user.id).populate({
         path: 'cart',
         model: Product,
-        select: 'name finalPrice vendorId weight',
+        select: 'name finalPrice vendorId shippingInfo.weight',
       });
 
       if (!user || !user.cart || user.cart.length === 0) {
         return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
       }
 
+      const quantityMap = new Map<string, number>();
+      const productById = new Map<string, CartLine>();
+
       for (const product of user.cart as Array<{
         _id: string;
         name: string;
         finalPrice: number;
         vendorId: string;
-        weight?: number;
+        shippingInfo?: { weight?: number };
       }>) {
-        const vendorId = String(product.vendorId);
-        if (!vendorItems.has(vendorId)) {
-          vendorItems.set(vendorId, []);
+        const id = String(product._id);
+        quantityMap.set(id, (quantityMap.get(id) || 0) + 1);
+        if (!productById.has(id)) {
+          productById.set(id, {
+            _id: id,
+            name: product.name,
+            finalPrice: product.finalPrice,
+            vendorId: String(product.vendorId),
+            shippingInfo: product.shippingInfo,
+            quantity: 1,
+          });
         }
-        vendorItems.get(vendorId)!.push(product);
+      }
+
+      for (const [id, qty] of quantityMap) {
+        const line = productById.get(id)!;
+        line.quantity = qty;
+        const vendorId = line.vendorId;
+        if (!vendorItems.has(vendorId)) vendorItems.set(vendorId, []);
+        vendorItems.get(vendorId)!.push(line);
       }
     } else {
       const rawItems = Array.isArray(guestItems) ? guestItems : [];
@@ -69,7 +95,7 @@ export async function POST(req: Request) {
         _id: { $in: [...quantityMap.keys()] },
         isPublished: true,
         isSuspended: false,
-      }).select('name finalPrice vendorId weight');
+      }).select('name finalPrice vendorId shippingInfo.weight');
 
       if (products.length === 0) {
         return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
@@ -77,82 +103,66 @@ export async function POST(req: Request) {
 
       for (const product of products) {
         const vendorId = String(product.vendorId);
-        if (!vendorItems.has(vendorId)) {
-          vendorItems.set(vendorId, []);
-        }
+        if (!vendorItems.has(vendorId)) vendorItems.set(vendorId, []);
         vendorItems.get(vendorId)!.push({
           _id: String(product._id),
           name: product.name,
           finalPrice: product.finalPrice,
           vendorId,
-          weight: (product as { weight?: number }).weight,
+          shippingInfo: product.shippingInfo,
           quantity: quantityMap.get(String(product._id)) || 1,
         });
       }
     }
 
-    // Get vendors with pickup addresses
     const vendorIds = [...vendorItems.keys()];
-    const vendors = await Vendor.find({ 
+    const vendors = await Vendor.find({
       _id: { $in: vendorIds },
-      'pickupAddress.postalCode': { $exists: true, $ne: null }
+      'pickupAddress.postalCode': { $exists: true, $ne: null },
     }).select('_id pickupAddress.postalCode');
 
     let totalShippingCost = 0;
-    const deliveryBreakdown: Array<{
-      vendorId: string;
-      courierName: string;
-      rate: number;
-      estimatedDays: string | number;
-      codAvailable: boolean;
-      itemsCount: number;
-      courierId?: number;
-      rating?: number;
-      deliveryPerformance?: number;
-      realtimeTracking?: number;
-      podAvailable?: number;
-      etd?: string;
-      etdHours?: number;
-      isRecommended?: boolean;
-      freightCharge?: number;
-      codCharges?: number;
-      coverageCharges?: number;
-      otherCharges?: number;
-      isFallback?: boolean;
-    }> = [];
+    const deliveryBreakdown: Array<Record<string, unknown>> = [];
 
-    // Calculate shipping for each vendor
     for (const vendor of vendors) {
       const items = vendorItems.get(String(vendor._id)) || [];
-      const vendorTotal = items.reduce((sum, item) => sum + item.finalPrice, 0);
-      const vendorWeight = items.reduce((sum, item) => sum + (item.weight || 0.5), 0); // Default 0.5kg if no weight
+      const vendorTotal = items.reduce(
+        (sum, item) => sum + item.finalPrice * item.quantity,
+        0
+      );
+      const vendorWeight = items.reduce(
+        (sum, item) => sum + gramsToKg(item.shippingInfo?.weight, item.quantity),
+        0
+      );
 
       try {
         const serviceabilityResponse = await getShiprocketDeliveryCost({
           pickupPostcode: vendor.pickupAddress.postalCode,
           deliveryPostcode: deliveryPincode,
-          weight: Math.max(vendorWeight, 0.1), // Minimum 0.1kg
+          weight: Math.max(vendorWeight, 0.1),
           cod: paymentMethod === 'cod' ? 1 : 0,
           declaredValue: vendorTotal,
         });
 
-        if (serviceabilityResponse.status === 200 && serviceabilityResponse.data.available_courier_companies.length > 0) {
-          // Filter available couriers based on payment method
+        if (
+          serviceabilityResponse.status === 200 &&
+          serviceabilityResponse.data.available_courier_companies.length > 0
+        ) {
           const availableCouriers = serviceabilityResponse.data.available_courier_companies
-            .filter(courier => paymentMethod === 'cod' ? courier.cod === 1 : true)
-            .filter(courier => courier.blocked === 0); // Exclude blocked couriers
+            .filter((courier) => (paymentMethod === 'cod' ? courier.cod === 1 : true))
+            .filter((courier) => courier.blocked === 0);
 
           if (availableCouriers.length > 0) {
-            // Try to use Shiprocket's recommended courier first, then fallback to cheapest
-            let selectedCourier = availableCouriers.find(courier => 
-              courier.courier_company_id === serviceabilityResponse.data.recommended_courier_company_id
+            let selectedCourier = availableCouriers.find(
+              (courier) =>
+                courier.courier_company_id ===
+                serviceabilityResponse.data.recommended_courier_company_id
             );
 
-            // If no recommended courier or it's not available, use the cheapest
             if (!selectedCourier) {
               selectedCourier = availableCouriers.sort((a, b) => a.rate - b.rate)[0];
             }
-            
+
             if (selectedCourier) {
               totalShippingCost += selectedCourier.rate;
               deliveryBreakdown.push({
@@ -162,6 +172,7 @@ export async function POST(req: Request) {
                 estimatedDays: selectedCourier.estimated_delivery_days,
                 codAvailable: selectedCourier.cod === 1,
                 itemsCount: items.length,
+                weightKg: Math.round(vendorWeight * 1000) / 1000,
                 courierId: selectedCourier.courier_company_id,
                 rating: selectedCourier.rating,
                 deliveryPerformance: selectedCourier.delivery_performance,
@@ -169,7 +180,9 @@ export async function POST(req: Request) {
                 podAvailable: Number(selectedCourier.pod_available),
                 etd: selectedCourier.etd,
                 etdHours: selectedCourier.etd_hours,
-                isRecommended: selectedCourier.courier_company_id === serviceabilityResponse.data.recommended_courier_company_id,
+                isRecommended:
+                  selectedCourier.courier_company_id ===
+                  serviceabilityResponse.data.recommended_courier_company_id,
                 freightCharge: selectedCourier.freight_charge,
                 codCharges: selectedCourier.cod_charges,
                 coverageCharges: selectedCourier.coverage_charges,
@@ -180,15 +193,13 @@ export async function POST(req: Request) {
         }
       } catch (error) {
         console.error(`Failed to get shipping cost for vendor ${vendor._id}:`, error);
-        // Fallback to default shipping cost
-        const fallbackCost = 20; // Fixed fallback cost
-        totalShippingCost += fallbackCost;
+        totalShippingCost += 20;
         deliveryBreakdown.push({
           vendorId: vendor._id,
-          courierName: 'Standard Shipping',
-          rate: fallbackCost,
-          estimatedDays: '3-5 days',
-          codAvailable: true,
+          courierName: 'Fallback',
+          rate: 20,
+          estimatedDays: '3-5',
+          codAvailable: paymentMethod === 'cod',
           itemsCount: items.length,
           isFallback: true,
         });
@@ -199,14 +210,9 @@ export async function POST(req: Request) {
       success: true,
       totalShippingCost,
       deliveryBreakdown,
-      deliveryPincode,
-      paymentMethod,
     });
-
   } catch (error) {
-    console.error('Delivery cost calculation error:', error);
-    return NextResponse.json({ 
-      message: 'Failed to calculate delivery cost' 
-    }, { status: 500 });
+    console.error('Delivery cost error:', error);
+    return NextResponse.json({ message: 'Failed to calculate delivery cost' }, { status: 500 });
   }
 }

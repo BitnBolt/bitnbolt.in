@@ -178,6 +178,8 @@ export default function PcbClient() {
     message: '',
   });
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const handleChange = (
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>,
@@ -185,24 +187,48 @@ export default function PcbClient() {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const subject = encodeURIComponent('Custom PCB design — BitnBolt');
-    const body = encodeURIComponent(
-      [
-        `Name: ${formData.name}`,
-        `Email: ${formData.email}`,
-        `Phone: ${formData.phone || '—'}`,
-        `Company: ${formData.company || '—'}`,
-        `Quantity: ${formData.quantity}`,
-        `Current stage: ${formData.stage}`,
-        '',
-        'Idea / requirements:',
-        formData.message,
-      ].join('\n'),
-    );
-    window.location.href = `mailto:${companyInfo.emails.info}?subject=${subject}&body=${body}`;
-    setSubmitted(true);
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/leads', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'pcb',
+          name: formData.name,
+          email: formData.email,
+          phone: formData.phone,
+          company: formData.company,
+          message: formData.message,
+          service: 'custom-pcb',
+          source: 'pcb-page',
+          meta: {
+            quantity: formData.quantity,
+            stage: formData.stage,
+          },
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error((data as { message?: string }).message || 'Failed to submit inquiry');
+      }
+      setSubmitted(true);
+      setFormData({
+        name: '',
+        email: '',
+        phone: '',
+        company: '',
+        quantity: 'Not sure yet',
+        stage: 'Just an idea',
+        message: '',
+      });
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Failed to submit inquiry');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -509,8 +535,8 @@ export default function PcbClient() {
                 Tell us what the board should do.
               </h2>
               <p className="text-xs sm:text-base text-gray-500 font-light leading-relaxed mb-4 sm:mb-6">
-                Submitting opens your email with a draft to {companyInfo.emails.info}. No account,
-                no payment—we reply about the custom PCB design first.
+                Submit your brief here — we store it and notify the team. No account, no payment —
+                we reply about the custom PCB design first.
               </p>
 
               <p className="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-[#0B1C2D] mb-2 sm:mb-3">
@@ -538,13 +564,14 @@ export default function PcbClient() {
             <div className="lg:col-span-7">
               {submitted ? (
                 <div className="border border-gray-200 bg-[#f8fafd] p-5 sm:p-10 rounded-xl sm:rounded-2xl">
-                  <p className="text-lg sm:text-xl font-bold mb-2">Draft ready.</p>
+                  <p className="text-lg sm:text-xl font-bold mb-2">Brief received.</p>
                   <p className="text-xs sm:text-sm text-gray-500 mb-4 sm:mb-6">
-                    If mail did not open, write to{' '}
+                    Thanks — our team will review your PCB requirements and reply soon. You can also
+                    reach us at{' '}
                     <a className="text-[#1E88E5] underline" href={`mailto:${companyInfo.emails.info}`}>
                       {companyInfo.emails.info}
                     </a>
-                    . We typically reply with clarifying questions and a recommended next step.
+                    .
                   </p>
                   <button
                     type="button"
@@ -629,11 +656,15 @@ export default function PcbClient() {
                     placeholder="Describe the board: what it should do, power, interfaces, size limits, deadline, and anything you already have (files, reference product, old PCB)…"
                     className="w-full bg-white border border-gray-200 rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none resize-y min-h-[100px] sm:min-h-[140px]"
                   />
+                  {submitError && (
+                    <p className="text-sm text-red-600">{submitError}</p>
+                  )}
                   <button
                     type="submit"
-                    className="w-full sm:w-auto bg-[#0B1C2D] hover:bg-[#163554] text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-semibold transition-colors"
+                    disabled={submitting}
+                    className="w-full sm:w-auto bg-[#0B1C2D] hover:bg-[#163554] text-white px-6 sm:px-8 py-2.5 sm:py-3 rounded-full text-sm font-semibold transition-colors disabled:opacity-50"
                   >
-                    Send brief to BitnBolt
+                    {submitting ? 'Sending…' : 'Send brief to BitnBolt'}
                   </button>
                 </form>
               )}

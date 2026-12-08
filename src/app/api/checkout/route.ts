@@ -12,6 +12,7 @@ import { getAppBaseUrl, getCashfreeClient, getCashfreeMode } from '@/lib/cashfre
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 import Coupon, { computeCouponDiscount } from '@/models/Coupon';
 import bcrypt from 'bcryptjs';
+import { gramsToKg } from '@/lib/shipping-weight';
 
 interface CheckoutProduct {
   _id: string;
@@ -24,6 +25,7 @@ interface CheckoutProduct {
   discount: number;
   vendorId: string;
   stock: number;
+  shippingInfo?: { weight?: number };
 }
 
 export async function POST(req: Request) {
@@ -96,11 +98,13 @@ export async function POST(req: Request) {
         ? await User.findById(session.user.id).populate({
             path: 'cart',
             model: Product,
-            select: 'name slug images finalPrice basePrice profitMargin discount vendorId stock',
+            select:
+              'name slug images finalPrice basePrice profitMargin discount vendorId stock shippingInfo.weight',
           })
         : null;
 
     const orderItemMap = new Map<string, OrderItemEntry>();
+    const weightByProductId = new Map<string, number>();
 
     if (user) {
       if (!user.cart || user.cart.length === 0) {
@@ -134,6 +138,7 @@ export async function POST(req: Request) {
           );
         }
 
+        weightByProductId.set(productId, Number(product.shippingInfo?.weight) || 0);
         orderItemMap.set(productId, {
           orderItem: {
             productId: product._id,
@@ -178,7 +183,9 @@ export async function POST(req: Request) {
         _id: { $in: productIds },
         isPublished: true,
         isSuspended: false,
-      }).select('name slug images finalPrice basePrice profitMargin discount vendorId stock');
+      }).select(
+        'name slug images finalPrice basePrice profitMargin discount vendorId stock shippingInfo.weight'
+      );
 
       if (products.length === 0) {
         return NextResponse.json({ message: 'Cart is empty' }, { status: 400 });
@@ -194,6 +201,7 @@ export async function POST(req: Request) {
             { status: 400 }
           );
         }
+        weightByProductId.set(String(product._id), Number(product.shippingInfo?.weight) || 0);
         orderItemMap.set(String(product._id), {
           orderItem: {
             productId: String(product._id),
@@ -275,7 +283,11 @@ export async function POST(req: Request) {
       for (const vendor of vendors) {
         const vendorItems = items.filter(item => String(item.vendorId) === String(vendor._id));
         const vendorTotal = vendorItems.reduce((sum, item) => sum + (item.finalPrice * item.quantity), 0);
-        const vendorWeight = vendorItems.reduce((sum, item) => sum + (item.quantity * 0.5), 0); // Assume 0.5kg per item
+        const vendorWeight = vendorItems.reduce(
+          (sum, item) =>
+            sum + gramsToKg(weightByProductId.get(String(item.productId)), item.quantity),
+          0
+        );
         
         try {
           const serviceabilityResponse = await getShiprocketDeliveryCost({

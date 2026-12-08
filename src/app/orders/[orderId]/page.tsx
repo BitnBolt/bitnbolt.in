@@ -363,6 +363,12 @@ export default function OrderDetailPage() {
             <div className="min-w-0">
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Order Details</h1>
               <p className="text-sm text-gray-500 truncate">Order #{order.orderId}</p>
+              <a
+                href={`/orders/${order.orderId}/invoice`}
+                className="inline-block mt-2 text-sm text-blue-600 hover:underline"
+              >
+                Download / print invoice
+              </a>
             </div>
             <span className={`shrink-0 px-2.5 py-1 sm:px-4 sm:py-2 rounded-full text-xs sm:text-sm font-medium ${getStatusColor(order.status)}`}>
               {getStatusText(order.status)}
