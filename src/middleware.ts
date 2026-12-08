@@ -20,6 +20,12 @@ export function middleware(request: NextRequest) {
       'https://bitnbolt.in',
       'https://www.bitnbolt.in',
       'https://career.bitnbolt.in',
+      // Staging / preview hosts
+      'https://staging.bitnbolt.in',
+      'https://staging-admin.bitnbolt.in',
+      'https://staging-vendor.bitnbolt.in',
+      'https://admin.staging.bitnbolt.in',
+      'https://vendor.staging.bitnbolt.in',
     ];
     
 

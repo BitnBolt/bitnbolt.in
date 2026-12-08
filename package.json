@@ -7,6 +7,8 @@
     "build": "set NODE_OPTIONS=--max_old_space_size=8192&& next build --webpack",
     "start": "next start",
     "lint": "next lint",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui",
     "create-admin": "node scripts/create-first-admin.js",
     "sync-algolia": "node --env-file=.env.local scripts/sync-algolia.js",
     "seed-career-jobs": "node --env-file=.env.local scripts/seed-career-jobs.js"
@@ -40,6 +42,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@types/multer": "^2.0.0",
     "@types/node": "^20",
