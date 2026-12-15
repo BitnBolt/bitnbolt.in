@@ -2,11 +2,18 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import Admin from '@/models/Admin';
 import SupportTicket from '@/models/SupportTicket';
+import User from '@/models/User';
+import Vendor from '@/models/Vendor';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders } from '@/lib/admin-rbac';
 import { serializeTicket } from '@/lib/support-ticket';
 import { auditAsync } from '@/lib/admin-audit';
 import type { TicketStatus } from '@/models/SupportTicket';
+import {
+  mailAsync,
+  emailCustomerSupportUpdate,
+  emailVendorSupportUpdate,
+} from '@/lib/transactional-email';
 
 const OUTCOMES = ['refund', 'partial_refund', 'replace', 'reject', 'other'] as const;
 const STATUSES: TicketStatus[] = [
@@ -164,6 +171,33 @@ export async function PATCH(
     await ticket.save();
 
     const resolved = Boolean(body.resolve === true || body.outcome);
+    if (resolved) {
+      mailAsync(async () => {
+        const [user, vendor] = await Promise.all([
+          User.findById(ticket.userId).select('email name'),
+          Vendor.findById(ticket.vendorId).select('email seller_name shopName'),
+        ]);
+        if (user?.email) {
+          await emailCustomerSupportUpdate({
+            to: user.email,
+            name: user.name,
+            ticketId: ticket.ticketId,
+            subject: ticket.subject,
+            kind: 'resolved',
+          });
+        }
+        if (vendor?.email) {
+          await emailVendorSupportUpdate({
+            to: vendor.email,
+            name: vendor.seller_name || vendor.shopName,
+            ticketId: ticket.ticketId,
+            subject: ticket.subject,
+            kind: 'resolved',
+          });
+        }
+      });
+    }
+
     auditAsync({
       admin,
       action: resolved ? 'support.resolve' : 'support.update',

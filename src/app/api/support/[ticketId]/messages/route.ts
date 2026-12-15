@@ -4,8 +4,10 @@ import type { Session } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import SupportTicket from '@/models/SupportTicket';
+import Vendor from '@/models/Vendor';
 import { isOpenStatus, serializeTicket } from '@/lib/support-ticket';
 import type { TicketStatus } from '@/models/SupportTicket';
+import { mailAsync, emailVendorSupportUpdate } from '@/lib/transactional-email';
 
 export async function POST(
   req: Request,
@@ -45,6 +47,18 @@ export async function POST(
     });
     ticket.status = 'awaiting_vendor';
     await ticket.save();
+
+    mailAsync(async () => {
+      const vendor = await Vendor.findById(ticket.vendorId).select('email seller_name shopName');
+      if (!vendor?.email) return;
+      await emailVendorSupportUpdate({
+        to: vendor.email,
+        name: vendor.seller_name || vendor.shopName,
+        ticketId: ticket.ticketId,
+        subject: ticket.subject,
+        kind: 'reply',
+      });
+    });
 
     return NextResponse.json({
       success: true,

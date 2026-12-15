@@ -6,6 +6,13 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import SupportTicket from '@/models/SupportTicket';
 import Vendor from '@/models/Vendor';
+import Admin from '@/models/Admin';
+import {
+  mailAsync,
+  emailCustomerSupportUpdate,
+  emailVendorSupportUpdate,
+  emailAdminSupportAlert,
+} from '@/lib/transactional-email';
 import {
   findOpenTicket,
   generateTicketId,
@@ -122,7 +129,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const vendor = await Vendor.findById(vendorId).select('_id shopName seller_name');
+    const vendor = await Vendor.findById(vendorId).select('_id shopName seller_name email');
     if (!vendor) {
       return NextResponse.json({ message: 'Vendor not found' }, { status: 404 });
     }
@@ -157,6 +164,46 @@ export async function POST(req: Request) {
           createdAt: new Date(),
         },
       ],
+    });
+
+    if (session.user.email) {
+      mailAsync(() =>
+        emailCustomerSupportUpdate({
+          to: session.user.email as string,
+          name: session.user.name || undefined,
+          ticketId: ticket.ticketId,
+          subject,
+          kind: 'created',
+        })
+      );
+    }
+
+    if (vendor.email) {
+      mailAsync(() =>
+        emailVendorSupportUpdate({
+          to: vendor.email,
+          name: vendor.seller_name || vendor.shopName,
+          ticketId: ticket.ticketId,
+          subject,
+          kind: 'created',
+        })
+      );
+    }
+
+    mailAsync(async () => {
+      const admins = await Admin.find({ isActive: true }).select('email admin_name').limit(10);
+      await Promise.all(
+        admins.map((admin) => {
+          if (!admin.email) return Promise.resolve();
+          return emailAdminSupportAlert({
+            to: admin.email,
+            name: admin.admin_name,
+            ticketId: ticket.ticketId,
+            subject,
+            kind: 'created',
+          });
+        })
+      );
     });
 
     return NextResponse.json(

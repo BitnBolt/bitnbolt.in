@@ -4,6 +4,7 @@ import Admin from '@/models/Admin';
 import { verifyAdminToken, extractAdminToken } from '@/lib/admin-jwt';
 import { auditAsync } from '@/lib/admin-audit';
 import bcrypt from 'bcryptjs';
+import { mailAsync, emailAdminInvite } from '@/lib/transactional-email';
 
 export async function POST(request: NextRequest) {
   try {
@@ -77,6 +78,15 @@ export async function POST(request: NextRequest) {
     });
 
     await newAdmin.save();
+
+    mailAsync(() =>
+      emailAdminInvite({
+        to: email,
+        name: admin_name,
+        temporaryPassword: randomPassword,
+        role,
+      })
+    );
 
     auditAsync({
       admin: currentAdmin,

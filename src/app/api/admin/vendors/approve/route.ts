@@ -4,6 +4,7 @@ import Vendor from '@/models/Vendor';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 import { actorFromToken, auditAsync } from '@/lib/admin-audit';
+import { mailAsync, emailVendorApproved } from '@/lib/transactional-email';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -59,6 +60,18 @@ export async function PUT(request: NextRequest) {
       severity: approved ? 'info' : 'warning',
       meta: { vendorId, approved, reason: reason || null },
     });
+
+    if (vendor.email) {
+      mailAsync(() =>
+        emailVendorApproved({
+          to: vendor.email,
+          name: vendor.seller_name,
+          shopName: vendor.shopName,
+          approved,
+          reason,
+        })
+      );
+    }
 
     return NextResponse.json({
       success: true,

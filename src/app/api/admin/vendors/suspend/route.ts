@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import Vendor from '@/models/Vendor';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { actorFromToken, auditAsync } from '@/lib/admin-audit';
+import { mailAsync, emailVendorSuspended } from '@/lib/transactional-email';
 
 export async function PUT(request: NextRequest) {
   try {
@@ -55,8 +56,17 @@ export async function PUT(request: NextRequest) {
       request,
     });
 
-    // TODO: Send email notification to vendor about suspension/activation
-    // You can implement email notification here
+    if (vendor.email) {
+      mailAsync(() =>
+        emailVendorSuspended({
+          to: vendor.email,
+          name: vendor.seller_name,
+          shopName: vendor.shopName,
+          suspended,
+          reason,
+        })
+      );
+    }
 
     return NextResponse.json({
       success: true,

@@ -1,5 +1,7 @@
 import Order from '@/models/Order';
+import User from '@/models/User';
 import type { ShipmentRowLike, ShipmentStatus } from './types';
+import { mailAsync, emailCustomerShipmentUpdate } from '@/lib/transactional-email';
 
 const ACTIVE: ShipmentStatus[] = [
   'pending',
@@ -47,12 +49,18 @@ export async function applyShipmentStatusUpdate(params: {
   };
 
   let touched = false;
+  let previousStatus: string | undefined;
+  let shipmentAwb = params.awb;
+  let courierName: string | undefined;
 
   for (const shipment of order.deliveryDetails.shipments || []) {
     const match =
       (params.awb && shipment.awb === params.awb) ||
       (params.providerOrderId && shipment.providerOrderId === params.providerOrderId);
     if (!match) continue;
+    if (previousStatus == null) previousStatus = shipment.status;
+    if (!shipmentAwb && shipment.awb) shipmentAwb = shipment.awb;
+    if (!courierName && shipment.courierName) courierName = shipment.courierName;
     shipment.status = params.status;
     shipment.updatedAt = new Date();
     if (!shipment.events) shipment.events = [];
@@ -66,6 +74,9 @@ export async function applyShipmentStatusUpdate(params: {
       (params.awb && shipment.awbCode === params.awb) ||
       (params.providerOrderId && shipment.shiprocketOrderId === params.providerOrderId);
     if (!match) continue;
+    if (previousStatus == null) previousStatus = shipment.status;
+    if (!shipmentAwb && shipment.awbCode) shipmentAwb = shipment.awbCode;
+    if (!courierName && shipment.courierName) courierName = shipment.courierName;
     shipment.status = params.status;
     shipment.updatedAt = new Date();
     if (params.status === 'delivered') shipment.shiprocketStatus = 'delivered';
@@ -134,5 +145,37 @@ export async function applyShipmentStatusUpdate(params: {
   }
 
   await order.save();
+
+  const notifyAlways = new Set<ShipmentStatus>([
+    'delivered',
+    'out_for_delivery',
+    'rto',
+    'cancelled',
+  ]);
+  const shouldEmail =
+    previousStatus != null &&
+    previousStatus !== params.status &&
+    (notifyAlways.has(params.status) ||
+      (params.status === 'in_transit' &&
+        (previousStatus === 'created' || previousStatus === 'pickup_scheduled')));
+
+  if (shouldEmail) {
+    const orderId = order.orderId;
+    const userId = order.userId;
+    const customerName = order.shippingAddress?.fullName;
+    mailAsync(async () => {
+      const user = await User.findById(userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerShipmentUpdate({
+        to: user.email,
+        name: user.name || customerName,
+        orderId,
+        status: params.status,
+        awb: shipmentAwb,
+        courierName,
+      });
+    });
+  }
+
   return { updated: true, orderId: order.orderId, status: order.status };
 }

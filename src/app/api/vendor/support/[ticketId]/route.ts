@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import SupportTicket from '@/models/SupportTicket';
 import Vendor from '@/models/Vendor';
+import User from '@/models/User';
 import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import { isOpenStatus, serializeTicket } from '@/lib/support-ticket';
 import type { TicketStatus } from '@/models/SupportTicket';
+import { mailAsync, emailCustomerSupportUpdate } from '@/lib/transactional-email';
 
 async function requireVendor(request: NextRequest) {
   const token = extractVendorToken(request);
@@ -99,6 +101,18 @@ export async function POST(
     });
     ticket.status = 'awaiting_buyer';
     await ticket.save();
+
+    mailAsync(async () => {
+      const user = await User.findById(ticket.userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerSupportUpdate({
+        to: user.email,
+        name: user.name,
+        ticketId: ticket.ticketId,
+        subject: ticket.subject,
+        kind: 'reply',
+      });
+    });
 
     return NextResponse.json({
       success: true,

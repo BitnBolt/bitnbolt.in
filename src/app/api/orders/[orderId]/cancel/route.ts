@@ -5,7 +5,9 @@ import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
+import User from '@/models/User';
 import { restoreOrderStock } from '@/lib/admin-rbac';
+import { mailAsync, emailCustomerOrderStatus } from '@/lib/transactional-email';
 
 const AUTO_APPROVE_STATUSES = new Set(['pending', 'confirmed']);
 const REQUESTABLE_STATUSES = new Set(['pending', 'confirmed', 'processing']);
@@ -90,6 +92,18 @@ export async function POST(
     }
 
     await order.save();
+
+    mailAsync(async () => {
+      const user = await User.findById(order.userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerOrderStatus({
+        to: user.email,
+        name: user.name || order.shippingAddress?.fullName,
+        orderId: order.orderId,
+        status: autoApprove ? 'cancelled' : 'cancellation requested',
+        comment: reason,
+      });
+    });
 
     return NextResponse.json({
       success: true,

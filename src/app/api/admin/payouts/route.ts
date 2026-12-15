@@ -7,6 +7,7 @@ import Payout from '@/models/Payout';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManagePayments } from '@/lib/admin-rbac';
 import { auditAsync } from '@/lib/admin-audit';
+import { mailAsync, emailVendorPayout } from '@/lib/transactional-email';
 
 async function requirePaymentsAdmin(request: NextRequest) {
   const token = extractAdminToken(request);
@@ -109,7 +110,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, message: 'Invalid paidAt date' }, { status: 400 });
     }
 
-    const vendor = await Vendor.findById(vendorId).select('_id shopName seller_name');
+    const vendor = await Vendor.findById(vendorId).select('_id shopName seller_name email');
     if (!vendor) {
       return NextResponse.json({ success: false, message: 'Vendor not found' }, { status: 404 });
     }
@@ -141,6 +142,18 @@ export async function POST(request: NextRequest) {
       meta: { vendorId, amount, method, utr, paidAt },
       request,
     });
+
+    if (vendor.email) {
+      mailAsync(() =>
+        emailVendorPayout({
+          to: vendor.email,
+          name: vendor.seller_name || vendor.shopName,
+          amount,
+          reference: utr,
+          note: notes,
+        })
+      );
+    }
 
     return NextResponse.json(
       {

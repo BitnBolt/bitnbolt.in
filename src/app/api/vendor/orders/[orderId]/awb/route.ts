@@ -5,6 +5,8 @@ import Vendor from '@/models/Vendor';
 import { generateShiprocketAWB } from '@/lib/shiprocket';
 import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import type { DeliveryCostLike, ShipmentRowLike } from '@/lib/shipping';
+import User from '@/models/User';
+import { mailAsync, emailCustomerShipmentUpdate } from '@/lib/transactional-email';
 
 export async function POST(
   req: NextRequest,
@@ -156,6 +158,21 @@ export async function POST(
 
     await order.save();
 
+    const trackUrl = `https://shiprocket.co/tracking/${awb}`;
+    mailAsync(async () => {
+      const user = await User.findById(order.userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerShipmentUpdate({
+        to: user.email,
+        name: user.name || order.shippingAddress?.fullName,
+        orderId: order.orderId,
+        status: 'in_transit',
+        awb,
+        courierName,
+        trackUrl,
+      });
+    });
+
     return NextResponse.json({
       success: true,
       message: 'AWB generated successfully',
@@ -163,7 +180,7 @@ export async function POST(
       courierName,
       courierCompanyId,
       pickupScheduledDate: awbResult.response.data.pickup_scheduled_date,
-      trackUrl: `https://shiprocket.co/tracking/${awb}`,
+      trackUrl,
     });
   } catch (error) {
     console.error('Generate AWB error:', error);

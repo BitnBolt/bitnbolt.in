@@ -5,6 +5,8 @@ import Product from '@/models/Products';
 import Vendor from '@/models/Vendor';
 import { extractVendorToken, verifyVendorToken } from '@/lib/vendor-jwt';
 import { restoreVendorOrderStock } from '@/lib/admin-rbac';
+import User from '@/models/User';
+import { mailAsync, emailCustomerOrderStatus } from '@/lib/transactional-email';
 
 function getVendorFromAuth(req: NextRequest) {
   const token = extractVendorToken(req);
@@ -83,6 +85,18 @@ export async function PATCH(
     });
 
     await order.save();
+
+    mailAsync(async () => {
+      const user = await User.findById(order.userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerOrderStatus({
+        to: user.email,
+        name: user.name || order.shippingAddress?.fullName,
+        orderId: order.orderId,
+        status: action === 'approve' ? 'returned' : 'return rejected',
+        comment,
+      });
+    });
 
     return NextResponse.json({
       success: true,

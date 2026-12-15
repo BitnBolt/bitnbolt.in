@@ -3,9 +3,11 @@ import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
 import Product from '@/models/Products';
 import Admin from '@/models/Admin';
+import User from '@/models/User';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
 import { canManageOrders, restoreOrderStock } from '@/lib/admin-rbac';
 import { auditAsync } from '@/lib/admin-audit';
+import { mailAsync, emailCustomerOrderStatus } from '@/lib/transactional-email';
 
 const ALLOWED_STATUSES = [
   'pending',
@@ -239,6 +241,32 @@ export async function PATCH(
     }
 
     await order.save();
+
+    let customerStatus: string | undefined;
+    if (cancellationAction === 'approve' || (status === 'cancelled' && previousStatus !== 'cancelled')) {
+      customerStatus = 'cancelled';
+    } else if (cancellationAction === 'reject') {
+      customerStatus = 'cancellation rejected';
+    } else if (returnAction === 'approve' || (status === 'returned' && previousStatus !== 'returned')) {
+      customerStatus = 'returned';
+    } else if (returnAction === 'reject') {
+      customerStatus = 'return rejected';
+    }
+
+    if (customerStatus) {
+      const statusLabel = customerStatus;
+      mailAsync(async () => {
+        const user = await User.findById(order.userId).select('email name');
+        if (!user?.email) return;
+        await emailCustomerOrderStatus({
+          to: user.email,
+          name: user.name || order.shippingAddress?.fullName,
+          orderId,
+          status: statusLabel,
+          comment,
+        });
+      });
+    }
 
     const parts: string[] = [];
     if (confirmCodPaid) parts.push('confirmed COD paid');

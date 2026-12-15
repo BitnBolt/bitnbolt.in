@@ -1,8 +1,11 @@
 import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
+import crypto from "crypto";
 import { connectDB } from "@/lib/db";
 import User from "@/models/User";
 import { z } from "zod";
+import { sendVerificationEmail } from "@/lib/email";
+import { mailAsync, emailCustomerWelcome } from "@/lib/transactional-email";
 
 const userSchema = z.object({
     name: z.string().min(1, "Name is required"),
@@ -29,12 +32,28 @@ export async function POST(req: Request) {
         // Hash password
         const hashedPassword = await bcrypt.hash(password, 12);
 
+        const verificationToken = crypto.randomBytes(32).toString("hex");
+
         // Create user
         const user = await User.create({
             name,
             email,
             password: hashedPassword,
+            verificationToken,
+            verificationTokenExpiry: new Date(Date.now() + 24 * 60 * 60 * 1000),
         });
+
+        mailAsync(() => emailCustomerWelcome(email, name));
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "").replace(/\/$/, "");
+        if (appUrl) {
+            mailAsync(() =>
+                sendVerificationEmail(
+                    email,
+                    `${appUrl}/auth/verify-email?token=${verificationToken}`,
+                    name
+                )
+            );
+        }
 
         return NextResponse.json(
             { 

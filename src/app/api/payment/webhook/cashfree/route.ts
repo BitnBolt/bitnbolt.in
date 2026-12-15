@@ -5,6 +5,12 @@ import Product from '@/models/Products';
 import User from '@/models/User';
 import { verifyCashfreeWebhookSignature } from '@/lib/cashfree';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
+import {
+  mailAsync,
+  emailCustomerPaymentUpdate,
+  emailVendorNewOrder,
+} from '@/lib/transactional-email';
+import Vendor from '@/models/Vendor';
 
 type CashfreeWebhookPayload = {
   type?: string;
@@ -109,8 +115,10 @@ export async function POST(req: Request) {
         }
         order.paymentDetails.gatewayResponse = payload as unknown as Record<string, unknown>;
 
+        let justConfirmed = false;
         if (order.status === 'pending') {
           order.status = 'confirmed';
+          justConfirmed = true;
           order.statusHistory.push({
             status: 'confirmed',
             comment: 'Payment confirmed via Cashfree webhook',
@@ -124,6 +132,49 @@ export async function POST(req: Request) {
         if (user && Array.isArray(user.cart) && user.cart.length > 0) {
           user.cart = [];
           await user.save();
+        }
+
+        if (user?.email) {
+          mailAsync(() =>
+            emailCustomerPaymentUpdate({
+              to: user.email,
+              name: user.name,
+              orderId,
+              status: 'paid',
+              totalAmount: order.orderSummary?.totalAmount,
+            })
+          );
+        }
+
+        if (justConfirmed) {
+          mailAsync(async () => {
+            const vendorIds = [
+              ...new Set(order.items.map((item: { vendorId?: unknown }) => String(item.vendorId))),
+            ];
+            const vendors = await Vendor.find({ _id: { $in: vendorIds } }).select(
+              'email seller_name shopName'
+            );
+            await Promise.all(
+              vendors.map((vendor) => {
+                if (!vendor.email) return Promise.resolve();
+                const vendorItems = order.items.filter(
+                  (item: { vendorId?: unknown }) => String(item.vendorId) === String(vendor._id)
+                );
+                const amount = vendorItems.reduce(
+                  (sum: number, item: { finalPrice?: number; quantity?: number }) =>
+                    sum + (item.finalPrice || 0) * (item.quantity || 0),
+                  0
+                );
+                return emailVendorNewOrder({
+                  to: vendor.email,
+                  name: vendor.seller_name || vendor.shopName,
+                  orderId,
+                  itemCount: vendorItems.length,
+                  amount,
+                });
+              })
+            );
+          });
         }
 
         notifyAsync({
@@ -180,6 +231,19 @@ export async function POST(req: Request) {
         timestamp: new Date(),
       });
       await order.save();
+
+      const user = await User.findById(order.userId).select('email name');
+      if (user?.email) {
+        mailAsync(() =>
+          emailCustomerPaymentUpdate({
+            to: user.email,
+            name: user.name,
+            orderId,
+            status: 'failed',
+            totalAmount: order.orderSummary?.totalAmount,
+          })
+        );
+      }
 
       notifyAsync({
         domain: 'payments',

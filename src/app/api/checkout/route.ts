@@ -10,6 +10,7 @@ import Vendor from '@/models/Vendor';
 import { getAppBaseUrl, getCashfreeClient, getCashfreeMode } from '@/lib/cashfree';
 import { getPlatformSettings } from '@/lib/platform-settings';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
+import { mailAsync, emailCustomerOrderPlaced, emailVendorNewOrder } from '@/lib/transactional-email';
 import Coupon, { computeCouponDiscount } from '@/models/Coupon';
 import bcrypt from 'bcryptjs';
 import { gramsToKg } from '@/lib/shipping-weight';
@@ -548,6 +549,19 @@ export async function POST(req: Request) {
           },
         });
 
+        if (user.email) {
+          mailAsync(() =>
+            emailCustomerOrderPlaced({
+              to: user.email,
+              name: user.name || shippingAddress.fullName,
+              orderId: order.orderId,
+              totalAmount,
+              paymentMethod: 'online',
+              isGuest: isGuestCheckout,
+            })
+          );
+        }
+
         return NextResponse.json({
           success: true,
           orderId: order.orderId,
@@ -597,6 +611,45 @@ export async function POST(req: Request) {
         userId: String(user._id),
         guest: isGuestCheckout,
       },
+    });
+
+    if (user.email) {
+      mailAsync(() =>
+        emailCustomerOrderPlaced({
+          to: user.email,
+          name: user.name || shippingAddress.fullName,
+          orderId: order.orderId,
+          totalAmount,
+          paymentMethod: 'cod',
+          isGuest: isGuestCheckout,
+        })
+      );
+    }
+
+    mailAsync(async () => {
+      const vendorIds = [...new Set(items.map((item) => String(item.vendorId)))];
+      const vendors = await Vendor.find({ _id: { $in: vendorIds } }).select(
+        'email seller_name shopName'
+      );
+      await Promise.all(
+        vendors.map((vendor) => {
+          if (!vendor.email) return Promise.resolve();
+          const vendorItems = items.filter(
+            (item) => String(item.vendorId) === String(vendor._id)
+          );
+          const amount = vendorItems.reduce(
+            (sum, item) => sum + item.finalPrice * item.quantity,
+            0
+          );
+          return emailVendorNewOrder({
+            to: vendor.email,
+            name: vendor.seller_name || vendor.shopName,
+            orderId: order.orderId,
+            itemCount: vendorItems.length,
+            amount,
+          });
+        })
+      );
     });
 
     return NextResponse.json({

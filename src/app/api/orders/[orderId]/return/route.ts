@@ -4,6 +4,8 @@ import type { Session } from 'next-auth';
 import { authOptions } from '@/lib/auth';
 import { connectDB } from '@/lib/db';
 import Order from '@/models/Order';
+import User from '@/models/User';
+import { mailAsync, emailCustomerOrderStatus } from '@/lib/transactional-email';
 
 export async function POST(
   req: Request,
@@ -59,6 +61,18 @@ export async function POST(
     });
 
     await order.save();
+
+    mailAsync(async () => {
+      const user = await User.findById(order.userId).select('email name');
+      if (!user?.email) return;
+      await emailCustomerOrderStatus({
+        to: user.email,
+        name: user.name || order.shippingAddress?.fullName,
+        orderId: order.orderId,
+        status: 'return requested',
+        comment: reason,
+      });
+    });
 
     return NextResponse.json({
       success: true,
