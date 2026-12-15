@@ -6,11 +6,11 @@ import { useEffect, useState } from 'react';
 import { motion, type Variants } from 'framer-motion';
 import { companyInfo, formatCompanyAddress } from '@/lib/company';
 
-const EARLY_BIRD_SEATS = 20;
+const EARLY_BIRD_SEATS = 10;
 const DISCOUNT_PCT = 17;
 /** Normal kit price (strikethrough during the offer). */
 const MRP = 3000;
-/** First 20 students offer price. */
+/** Early-bird offer price while seats remain. */
 const EARLY_BIRD = 2500;
 const GOOGLE_FORM_URL = 'https://forms.gle/RzwAGaBQ19dHmRz79';
 
@@ -110,7 +110,7 @@ const faqs = [
   },
   {
     q: 'How does early-bird pricing work?',
-    a: `The first ${EARLY_BIRD_SEATS} students get ${DISCOUNT_PCT}% off at ₹${formatInr(EARLY_BIRD)}. After that, the normal kit price of ₹${formatInr(MRP, true)} applies (including GST).`,
+    a: `Only ${EARLY_BIRD_SEATS} seats left at ${DISCOUNT_PCT}% off (₹${formatInr(EARLY_BIRD)}). After that, the normal kit price of ₹${formatInr(MRP, true)} applies (including GST).`,
   },
   {
     q: 'What happens after I pay?',
@@ -275,7 +275,7 @@ export default function IotKitLanding({ productHref }: Props) {
             {[
               { k: 'ESP32', v: 'Wi-Fi + Bluetooth' },
               { k: '14+', v: 'Onboard modules' },
-              { k: `${DISCOUNT_PCT}%`, v: `Off · first ${EARLY_BIRD_SEATS}` },
+              { k: `${DISCOUNT_PCT}%`, v: `Off · ${EARLY_BIRD_SEATS} seats left` },
               { k: 'C + Py', v: 'Programming paths' },
             ].map((stat) => (
               <div key={stat.k} className="px-4 py-5 sm:px-6 sm:py-7 text-center">
@@ -471,12 +471,11 @@ export default function IotKitLanding({ productHref }: Props) {
             <div className="grid lg:grid-cols-[1.1fr_0.9fr] gap-10 lg:gap-14 items-center">
               <div className="text-white">
                 <h2 className="font-[family-name:var(--font-iot-kit-display)] text-2xl sm:text-4xl font-extrabold tracking-tight">
-                  First {EARLY_BIRD_SEATS} seats. Then the window closes.
+                  Only {EARLY_BIRD_SEATS} seats left.
                 </h2>
                 <p className="mt-4 text-sm sm:text-base text-white/70 leading-relaxed max-w-lg">
-                  Lock in {DISCOUNT_PCT}% off as one of the first {EARLY_BIRD_SEATS} students. After that, the normal
-                  kit price applies. Pay for your kit, then complete the registration form so we can confirm your seat
-                  and shipping.
+                  Lock in {DISCOUNT_PCT}% off while seats remain. After that, the normal kit price applies. Pay for
+                  your kit, then complete the registration form so we can confirm your seat and shipping.
                 </p>
                 <ul className="mt-6 space-y-2 text-sm text-white/80">
                   <li className="flex gap-2">
@@ -502,7 +501,7 @@ export default function IotKitLanding({ productHref }: Props) {
                   </span>
                 </div>
                 <p className="mt-2 text-xs text-[#0B1C2D]/55">
-                  {DISCOUNT_PCT}% off for the first {EARLY_BIRD_SEATS} students · then normal price
+                  Only {EARLY_BIRD_SEATS} seats left · {DISCOUNT_PCT}% off · then normal price
                 </p>
                 <Link
                   href={productHref}
@@ -589,7 +588,7 @@ export default function IotKitLanding({ productHref }: Props) {
                   Your IoT advantage starts on the bench.
                 </p>
                 <p className="mt-3 text-sm sm:text-base text-white/85">
-                  Grab {DISCOUNT_PCT}% off as one of the first {EARLY_BIRD_SEATS}, get the kit, then register — and
+                  Grab {DISCOUNT_PCT}% off while only {EARLY_BIRD_SEATS} seats are left, get the kit, then register — and
                   start coding C &amp; Python on hardware.
                 </p>
                 <a
@@ -651,7 +650,7 @@ export default function IotKitLanding({ productHref }: Props) {
       >
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="min-w-0">
-            <p className="text-xs text-[#0B1C2D]/55 truncate">{DISCOUNT_PCT}% off · first {EARLY_BIRD_SEATS}</p>
+            <p className="text-xs text-[#0B1C2D]/55 truncate">{DISCOUNT_PCT}% off · {EARLY_BIRD_SEATS} seats left</p>
             <p className="font-[family-name:var(--font-iot-kit-display)] font-bold">
               <span className="text-[#0B1C2D]/35 line-through mr-2 text-sm">₹{formatInr(MRP, true)}</span>
               ₹{formatInr(EARLY_BIRD)}
