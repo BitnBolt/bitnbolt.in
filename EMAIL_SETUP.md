@@ -17,6 +17,13 @@ NEXT_PUBLIC_ADMIN_URL=https://admin.bitnbolt.in
 
 Without `BREVO_API_KEY`, mail helpers no-op (logged warning) and APIs still succeed.
 
+## Checkout flags
+
+```bash
+# Force-disable Cash on Delivery (checkout UI + API). Unset or true = use admin Settings.
+COD_ENABLED=false
+```
+
 ## Who gets what
 
 ### Customer

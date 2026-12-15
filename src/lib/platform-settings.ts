@@ -39,6 +39,17 @@ export function getEnvCashfreeMode(): 'sandbox' | 'production' {
   return process.env.CASHFREE_ENV === 'production' ? 'production' : 'sandbox';
 }
 
+/**
+ * Env kill-switch for Cash on Delivery.
+ * - COD_ENABLED=false|0|off|no → COD forced off (checkout UI + API)
+ * - unset or true → use platform DB setting
+ */
+export function resolveCodEnabled(dbValue: boolean): boolean {
+  const raw = process.env.COD_ENABLED;
+  if (raw === undefined || raw.trim() === '') return dbValue;
+  return !['0', 'false', 'off', 'no'].includes(raw.trim().toLowerCase());
+}
+
 export function resolveEffectiveCashfreeMode(
   setting: CashfreeModeSetting | undefined | null
 ): 'sandbox' | 'production' {
@@ -54,7 +65,7 @@ function toDTO(doc: IPlatformSettings | null): PlatformSettingsDTO {
     maintenanceMessage: doc?.maintenanceMessage || DEFAULTS.maintenanceMessage,
     cashfreeMode,
     onlinePaymentEnabled: doc?.onlinePaymentEnabled ?? DEFAULTS.onlinePaymentEnabled,
-    codEnabled: doc?.codEnabled ?? DEFAULTS.codEnabled,
+    codEnabled: resolveCodEnabled(doc?.codEnabled ?? DEFAULTS.codEnabled),
     guestCheckoutEnabled: doc?.guestCheckoutEnabled ?? DEFAULTS.guestCheckoutEnabled,
     vendorSignupEnabled: doc?.vendorSignupEnabled ?? DEFAULTS.vendorSignupEnabled,
     envCashfreeMode,
@@ -87,6 +98,7 @@ export async function getPlatformSettings(options?: { bypassCache?: boolean }): 
     const envCashfreeMode = getEnvCashfreeMode();
     return {
       ...DEFAULTS,
+      codEnabled: resolveCodEnabled(DEFAULTS.codEnabled),
       envCashfreeMode,
       effectiveCashfreeMode: envCashfreeMode,
     };

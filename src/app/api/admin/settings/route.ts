@@ -54,6 +54,7 @@ export async function GET(request: NextRequest) {
         shiprocketWebhookPath: '/api/shipping/webhooks/carrier-tracking',
         delhiveryWebhookPath: '/api/shipping/webhooks/delhivery',
         shippingPollPath: '/api/cron/shipping-poll',
+        codEnabledEnv: process.env.COD_ENABLED ?? '(unset → use admin setting)',
       },
     });
   } catch (error) {
