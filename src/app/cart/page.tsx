@@ -148,7 +148,7 @@ export default function CartPage() {
             )}
             <div className="bg-blue-50 rounded-lg p-3 sm:p-4 text-xs sm:text-sm text-blue-700">
               <p>Free delivery on orders over ₹500.</p>
-              <p className="mt-1 text-gray-500 hidden sm:block">30-day returns • Secure checkout • 24/7 support</p>
+              <p className="mt-1 text-gray-500 hidden sm:block">Secure checkout • 24/7 support</p>
             </div>
           </div>
         </div>
