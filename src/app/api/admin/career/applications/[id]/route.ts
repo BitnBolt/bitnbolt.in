@@ -14,6 +14,7 @@ import { actorFromToken, auditAsync } from '@/lib/admin-audit';
 import { emailCareerCertificateFeeDue, mailAsync } from '@/lib/transactional-email';
 
 const ALLOWED_STATUSES = [
+  'payment_pending',
   'submitted',
   'under_review',
   'interview',
@@ -141,7 +142,8 @@ export async function PUT(
           { status: 400 }
         );
       }
-      application.status = body.status;
+      // An admin form opened before the payment arrived must not undo the confirmation
+      if (body.status !== 'payment_pending') application.status = body.status;
     }
 
     if (body.adminNotes !== undefined) {

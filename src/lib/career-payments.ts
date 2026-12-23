@@ -2,7 +2,11 @@ import crypto from 'crypto';
 import CareerApplication, { ICareerApplication } from '@/models/CareerApplication';
 import CareerPayment, { ICareerPayment } from '@/models/CareerPayment';
 import { getAppBaseUrl, getCashfreeClient, getCashfreeMode } from '@/lib/cashfree';
-import { emailCareerCertificateReady, mailAsync } from '@/lib/transactional-email';
+import {
+  emailCareerCertificateReady,
+  emailCareerInternshipConfirmed,
+  mailAsync,
+} from '@/lib/transactional-email';
 import { notifyAsync } from '@/lib/telegram-notify';
 
 export const CAREER_ORDER_PREFIX = 'CAREER_CERT_';
@@ -34,12 +38,19 @@ export async function findApplicationByToken(token: unknown): Promise<ICareerApp
   return CareerApplication.findOne({ accessToken: token });
 }
 
+const CLOSED_STATUSES = ['rejected', 'withdrawn'];
+
 /** What the holder of the private link may see. */
 export function publicCertificateView(app: ICareerApplication) {
   return {
     fullName: app.fullName,
     jobTitle: app.jobTitle,
     completed: app.status === 'completed',
+    confirmed: app.status === 'active' || app.status === 'completed',
+    canPay:
+      app.compensationType === 'paid_certificate' &&
+      !app.certificateFeePaidAt &&
+      !CLOSED_STATUSES.includes(app.status),
     compensationType: app.compensationType || 'unpaid',
     certificateFee: app.compensationType === 'paid_certificate' ? app.certificateFee : undefined,
     feePaidAt: app.certificateFeePaidAt,
@@ -146,6 +157,26 @@ export async function settleCertificatePayment(
     { _id: payment.applicationId, certificateFeePaidAt: { $exists: false } },
     { $set: { certificateFeePaidAt: payment.paidAt || new Date() } }
   );
+
+  // Paying confirms the internship. Only one caller can make this change, so one email is sent.
+  const confirmed: ICareerApplication | null = await CareerApplication.findOneAndUpdate(
+    { _id: payment.applicationId, status: 'payment_pending' },
+    { $set: { status: 'active', updatedAt: new Date() } },
+    { new: true }
+  );
+  if (confirmed) {
+    mailAsync(() =>
+      emailCareerInternshipConfirmed({
+        to: confirmed.email,
+        name: confirmed.fullName,
+        jobTitle: confirmed.jobTitle,
+        amount: payment.amount,
+        orderId: cashfreeOrderId,
+        url: careerCertificateUrl(confirmed.accessToken as string),
+      })
+    );
+  }
+
   await issueCertificateIfEligible(payment.applicationId);
   return 'paid';
 }
@@ -156,13 +187,25 @@ function httpStatus(error: unknown) {
 
 /** Start a certificate fee checkout, or resume one that is still open. */
 export async function startCertificatePayment(app: ICareerApplication) {
-  if (app.status !== 'completed') {
-    throw new CareerPaymentError('Payment opens after your internship is marked complete');
+  if (CLOSED_STATUSES.includes(app.status)) {
+    throw new CareerPaymentError('This application is closed');
   }
   if (app.compensationType !== 'paid_certificate' || !app.certificateFee) {
     throw new CareerPaymentError('No payment is needed for this certificate');
   }
   if (app.certificateFeePaidAt) return { alreadyPaid: true as const };
+
+  if (
+    app.status === 'payment_pending' &&
+    (await CareerApplication.exists({
+      _id: { $ne: app._id },
+      jobId: app.jobId,
+      email: app.email,
+      status: { $nin: [...CLOSED_STATUSES, 'payment_pending'] },
+    }))
+  ) {
+    throw new CareerPaymentError('You already have a confirmed application for this role', 409);
+  }
 
   const phone = app.phone.replace(/\D/g, '').slice(-10);
   if (phone.length !== 10) {
@@ -254,7 +297,7 @@ export async function startCertificatePayment(app: ICareerApplication) {
         return_url: `${careerCertificateUrl(app.accessToken as string)}&payment=return`,
         notify_url: `${getAppBaseUrl()}/api/payment/webhook/cashfree`,
       },
-      order_note: 'BitnBolt internship certificate fee',
+      order_note: 'BitnBolt internship fee',
     });
     if (!data.payment_session_id) throw new Error('Cashfree returned no payment session');
     payment.cashfreePaymentSessionId = data.payment_session_id;

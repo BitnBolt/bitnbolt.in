@@ -271,6 +271,36 @@ export async function emailCustomerSupportUpdate(opts: {
 
 // ——— Career ———
 
+export async function emailCareerInternshipConfirmed(opts: {
+  to: string;
+  name?: string;
+  jobTitle: string;
+  amount: number;
+  orderId: string;
+  url: string;
+}) {
+  return send({
+    to: opts.to,
+    name: opts.name,
+    subject: `Internship confirmed · ${opts.jobTitle}`,
+    title: 'Internship confirmed',
+    preview: 'Your payment is received and your internship is confirmed',
+    bodyHtml: `
+      <p>Hello ${escapeHtml(opts.name || 'there')},</p>
+      <p>We have received your payment, and your internship <strong>${escapeHtml(opts.jobTitle)}</strong> with BitnBolt is confirmed.</p>
+      <ul>
+        <li>Amount paid: <strong>${money(opts.amount)}</strong></li>
+        <li>Payment reference: ${escapeHtml(opts.orderId)}</li>
+      </ul>
+      <p>Our team will contact you with the next steps. Your certificate will be issued after you complete the internship.</p>
+      <p>Keep this email: the link below is private to you and is where your certificate will appear.</p>
+    `,
+    ctaLabel: 'View my internship',
+    ctaUrl: opts.url,
+    tags: ['career', 'internship-confirmed'],
+  });
+}
+
 export async function emailCareerCertificateFeeDue(opts: {
   to: string;
   name?: string;

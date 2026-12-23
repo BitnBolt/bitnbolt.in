@@ -98,6 +98,7 @@ export async function GET(request: NextRequest) {
 
     const stats: Record<string, number> = {
       total: scopeTotal,
+      payment_pending: 0,
       submitted: 0,
       under_review: 0,
       interview: 0,

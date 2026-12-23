@@ -3,6 +3,7 @@ import { connectDB } from '@/lib/db';
 import CareerJob from '@/models/CareerJob';
 import CareerApplication from '@/models/CareerApplication';
 import { resolveJobTerms } from '@/lib/career-compensation';
+import { newCareerAccessToken } from '@/lib/career-payments';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 
 /** Public: submit application from career.bitnbolt.in */
@@ -48,7 +49,8 @@ export async function POST(request: NextRequest) {
     const existing = await CareerApplication.findOne({
       jobId: job._id,
       email,
-      status: { $nin: ['withdrawn', 'rejected'] },
+      // Unpaid attempts do not block a new one
+      status: { $nin: ['withdrawn', 'rejected', 'payment_pending'] },
     });
     if (existing) {
       return NextResponse.json(
@@ -56,6 +58,8 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+
+    const needsPayment = terms.compensationType === 'paid_certificate';
 
     const application = await CareerApplication.create({
       jobId: job._id,
@@ -75,7 +79,8 @@ export async function POST(request: NextRequest) {
       resumeUrl: body.resumeUrl?.trim(),
       resumeFileName: body.resumeFileName?.trim(),
       source: body.source?.trim() || 'career.bitnbolt.in',
-      status: 'submitted',
+      status: needsPayment ? 'payment_pending' : 'submitted',
+      ...(needsPayment ? { accessToken: newCareerAccessToken() } : {}),
       ...terms,
     });
 
@@ -84,7 +89,7 @@ export async function POST(request: NextRequest) {
       domain: isCap ? 'cap' : 'career_applications',
       event: 'application.submitted',
       title: isCap ? 'New CAP application' : 'New internship application',
-      body: `${application.fullName} (${application.email}) applied for ${job.title}`,
+      body: `${application.fullName} (${application.email}) applied for ${job.title}${needsPayment ? ' · awaiting payment' : ''}`,
       severity: 'info',
       meta: {
         applicationId: String(application._id),
@@ -96,7 +101,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({
       success: true,
       message: 'Application submitted',
-      data: { applicationId: application._id },
+      data: {
+        applicationId: application._id,
+        // Lets the applicant go straight to checkout
+        paymentToken: needsPayment ? application.accessToken : undefined,
+      },
     });
   } catch (error) {
     console.error('POST /api/career/applications error:', error);

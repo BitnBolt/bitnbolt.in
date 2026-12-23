@@ -2,6 +2,7 @@ import mongoose from 'mongoose';
 import { COMPENSATION_TYPES, type CompensationType } from '@/lib/career-compensation';
 
 export type ApplicationStatus =
+  | 'payment_pending'
   | 'submitted'
   | 'under_review'
   | 'interview'
@@ -70,6 +71,7 @@ const careerApplicationSchema = new mongoose.Schema<ICareerApplication>({
   status: {
     type: String,
     enum: [
+      'payment_pending',
       'submitted',
       'under_review',
       'interview',
