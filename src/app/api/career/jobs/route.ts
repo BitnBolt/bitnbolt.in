@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
         .skip((page - 1) * pageSize)
         .limit(pageSize)
         .select(
-          'title slug type category department location description responsibilities requirements duration stipend openings applicationDeadline isOpen updatedAt'
+          'title slug type category department location description responsibilities requirements duration compensationType stipend certificateFee openings applicationDeadline isOpen updatedAt'
         )
         .lean(),
       CareerJob.countDocuments(filter),

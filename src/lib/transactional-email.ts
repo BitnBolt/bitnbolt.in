@@ -269,6 +269,76 @@ export async function emailCustomerSupportUpdate(opts: {
   });
 }
 
+// ——— Career ———
+
+export async function emailCareerCertificateFeeDue(opts: {
+  to: string;
+  name?: string;
+  jobTitle: string;
+  amount: number;
+  url: string;
+}) {
+  return send({
+    to: opts.to,
+    name: opts.name,
+    subject: `Internship completed · ${opts.jobTitle}`,
+    title: 'Internship completed',
+    bodyHtml: `
+      <p>Hello ${escapeHtml(opts.name || 'there')},</p>
+      <p>Congratulations on completing <strong>${escapeHtml(opts.jobTitle)}</strong> with BitnBolt.</p>
+      <p>Your certificate will be issued as soon as the certificate fee of <strong>${money(opts.amount)}</strong> is paid.</p>
+      <p>This link is private to you. Please do not share it.</p>
+    `,
+    ctaLabel: 'Pay and get certificate',
+    ctaUrl: opts.url,
+    tags: ['career', 'certificate-fee'],
+  });
+}
+
+export async function emailCareerCertificateReady(opts: {
+  to: string;
+  name?: string;
+  jobTitle: string;
+  certificateNumber: string;
+  url: string;
+}) {
+  return send({
+    to: opts.to,
+    name: opts.name,
+    subject: `Your BitnBolt certificate · ${opts.certificateNumber}`,
+    title: 'Certificate ready',
+    bodyHtml: `
+      <p>Hello ${escapeHtml(opts.name || 'there')},</p>
+      <p>Your certificate for <strong>${escapeHtml(opts.jobTitle)}</strong> is ready.</p>
+      <p>Certificate number: <strong>${escapeHtml(opts.certificateNumber)}</strong></p>
+    `,
+    ctaLabel: 'View certificate',
+    ctaUrl: opts.url,
+    tags: ['career', 'certificate-ready'],
+  });
+}
+
+export async function emailCareerStipendPaid(opts: {
+  to: string;
+  name?: string;
+  jobTitle: string;
+  amount: number;
+  reference: string;
+}) {
+  return send({
+    to: opts.to,
+    name: opts.name,
+    subject: `Stipend paid · ${money(opts.amount)}`,
+    title: 'Stipend paid',
+    bodyHtml: `
+      <p>Hello ${escapeHtml(opts.name || 'there')},</p>
+      <p>We have sent your stipend of <strong>${money(opts.amount)}</strong> for <strong>${escapeHtml(opts.jobTitle)}</strong>.</p>
+      <p>Reference: ${escapeHtml(opts.reference)}</p>
+    `,
+    tags: ['career', 'stipend'],
+  });
+}
+
 // ——— Vendor ———
 
 export async function emailVendorApproved(opts: {

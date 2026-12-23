@@ -1,10 +1,13 @@
 import mongoose from 'mongoose';
+import { COMPENSATION_TYPES, type CompensationType } from '@/lib/career-compensation';
 
 export type ApplicationStatus =
   | 'submitted'
   | 'under_review'
   | 'interview'
   | 'offered'
+  | 'active'
+  | 'completed'
   | 'rejected'
   | 'withdrawn';
 
@@ -27,6 +30,16 @@ export interface ICareerApplication extends mongoose.Document {
   resumeFileName?: string;
   status: ApplicationStatus;
   adminNotes?: string;
+  /** Terms copied from the job when the person applied. */
+  compensationType?: CompensationType;
+  stipend?: string;
+  certificateFee?: number;
+  certificateFeePaidAt?: Date;
+  internshipStart?: Date;
+  internshipEnd?: Date;
+  /** Secret for the applicant's private certificate link. */
+  accessToken?: string;
+  certificate?: { number?: string; issuedAt?: Date };
   source: string;
   createdAt: Date;
   updatedAt: Date;
@@ -56,11 +69,31 @@ const careerApplicationSchema = new mongoose.Schema<ICareerApplication>({
   resumeFileName: { type: String },
   status: {
     type: String,
-    enum: ['submitted', 'under_review', 'interview', 'offered', 'rejected', 'withdrawn'],
+    enum: [
+      'submitted',
+      'under_review',
+      'interview',
+      'offered',
+      'active',
+      'completed',
+      'rejected',
+      'withdrawn',
+    ],
     default: 'submitted',
     index: true,
   },
   adminNotes: { type: String },
+  compensationType: { type: String, enum: COMPENSATION_TYPES },
+  stipend: { type: String, trim: true },
+  certificateFee: { type: Number, min: 1 },
+  certificateFeePaidAt: { type: Date },
+  internshipStart: { type: Date },
+  internshipEnd: { type: Date },
+  accessToken: { type: String },
+  certificate: {
+    number: { type: String },
+    issuedAt: { type: Date },
+  },
   source: { type: String, default: 'career.bitnbolt.in' },
   createdAt: {
     type: Date,
@@ -79,6 +112,8 @@ careerApplicationSchema.pre('save', function (next) {
 
 careerApplicationSchema.index({ email: 1, jobId: 1 });
 careerApplicationSchema.index({ createdAt: -1 });
+careerApplicationSchema.index({ accessToken: 1 }, { unique: true, sparse: true });
+careerApplicationSchema.index({ 'certificate.number': 1 }, { unique: true, sparse: true });
 
 const CareerApplication =
   mongoose.models.CareerApplication ||

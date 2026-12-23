@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import CareerJob from '@/models/CareerJob';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
+import { parseTerms } from '@/lib/career-compensation';
 import { canManageCareers, slugifyJobTitle } from '@/lib/career-admin';
 
 function normalizeLines(value: unknown): string[] {
@@ -58,6 +59,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const parsed = parseTerms({
+      ...body,
+      compensationType: body.compensationType ?? (body.stipend?.trim() ? 'stipend' : 'unpaid'),
+    });
+    if (parsed.error !== undefined) {
+      return NextResponse.json({ success: false, message: parsed.error }, { status: 400 });
+    }
+
     let slug = (body.slug?.trim() || slugifyJobTitle(body.title)) as string;
     let exists = await CareerJob.exists({ slug });
     let counter = 1;
@@ -79,7 +88,7 @@ export async function POST(request: NextRequest) {
       responsibilities: normalizeLines(body.responsibilities),
       requirements: normalizeLines(body.requirements),
       duration: body.duration?.trim() || undefined,
-      stipend: body.stipend?.trim() || undefined,
+      ...parsed.terms,
       openings: body.openings != null ? Number(body.openings) : undefined,
       applicationDeadline: body.applicationDeadline
         ? new Date(body.applicationDeadline)

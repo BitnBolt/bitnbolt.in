@@ -102,6 +102,8 @@ export async function GET(request: NextRequest) {
       under_review: 0,
       interview: 0,
       offered: 0,
+      active: 0,
+      completed: 0,
       rejected: 0,
       withdrawn: 0,
     };

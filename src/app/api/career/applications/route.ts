@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import CareerJob from '@/models/CareerJob';
 import CareerApplication from '@/models/CareerApplication';
+import { resolveJobTerms } from '@/lib/career-compensation';
 import { notifyAsync, reportSystemErrorAsync } from '@/lib/telegram-notify';
 
 /** Public: submit application from career.bitnbolt.in */
@@ -25,6 +26,21 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { success: false, message: 'This role is not open for applications' },
         { status: 400 }
+      );
+    }
+
+    const terms = resolveJobTerms(job);
+    // The applicant must have seen the exact fee they are agreeing to
+    if (
+      terms.compensationType === 'paid_certificate' &&
+      Number(body.acceptedCertificateFee) !== terms.certificateFee
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Please refresh the page and accept the current certificate fee to apply',
+        },
+        { status: 409 }
       );
     }
 
@@ -60,6 +76,7 @@ export async function POST(request: NextRequest) {
       resumeFileName: body.resumeFileName?.trim(),
       source: body.source?.trim() || 'career.bitnbolt.in',
       status: 'submitted',
+      ...terms,
     });
 
     const isCap = job.type === 'cap';

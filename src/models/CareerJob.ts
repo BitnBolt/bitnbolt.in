@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { COMPENSATION_TYPES, type CompensationType } from '@/lib/career-compensation';
 
 export type JobType =
   | 'internship'
@@ -19,7 +20,10 @@ export interface ICareerJob extends mongoose.Document {
   responsibilities: string[];
   requirements: string[];
   duration?: string;
+  /** Unset on older jobs; read through resolveJobTerms(). */
+  compensationType?: CompensationType;
   stipend?: string;
+  certificateFee?: number;
   openings?: number;
   applicationDeadline?: Date;
   isPublished: boolean;
@@ -69,7 +73,9 @@ const careerJobSchema = new mongoose.Schema<ICareerJob>({
   responsibilities: [{ type: String, trim: true }],
   requirements: [{ type: String, trim: true }],
   duration: { type: String, trim: true },
+  compensationType: { type: String, enum: COMPENSATION_TYPES },
   stipend: { type: String, trim: true },
+  certificateFee: { type: Number, min: 1 },
   openings: { type: Number, min: 0 },
   applicationDeadline: { type: Date },
   isPublished: { type: Boolean, default: false },

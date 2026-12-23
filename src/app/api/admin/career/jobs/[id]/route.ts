@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/db';
 import CareerJob from '@/models/CareerJob';
 import { extractAdminToken, verifyAdminToken } from '@/lib/admin-jwt';
+import { parseTerms } from '@/lib/career-compensation';
 import { canManageCareers, slugifyJobTitle } from '@/lib/career-admin';
 
 function normalizeLines(value: unknown): string[] {
@@ -84,7 +85,15 @@ export async function PUT(
     if (body.location !== undefined) job.location = String(body.location).trim();
     if (body.type !== undefined) job.type = body.type;
     if (body.duration !== undefined) job.duration = String(body.duration).trim();
-    if (body.stipend !== undefined) job.stipend = String(body.stipend).trim();
+    if (body.compensationType !== undefined) {
+      const parsed = parseTerms(body);
+      if (parsed.error !== undefined) {
+        return NextResponse.json({ success: false, message: parsed.error }, { status: 400 });
+      }
+      job.compensationType = parsed.terms.compensationType;
+      job.stipend = parsed.terms.stipend;
+      job.certificateFee = parsed.terms.certificateFee;
+    }
     if (body.openings !== undefined) {
       job.openings = body.openings === '' || body.openings == null ? undefined : Number(body.openings);
     }

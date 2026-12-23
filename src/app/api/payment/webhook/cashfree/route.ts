@@ -11,6 +11,7 @@ import {
   emailVendorNewOrder,
 } from '@/lib/transactional-email';
 import Vendor from '@/models/Vendor';
+import { CAREER_ORDER_PREFIX, settleCertificatePayment } from '@/lib/career-payments';
 
 type CashfreeWebhookPayload = {
   type?: string;
@@ -81,6 +82,20 @@ export async function POST(req: Request) {
     }
 
     await connectDB();
+
+    // Career certificate fees are not shop orders. A failed attempt leaves the order open for retry.
+    if (orderId.startsWith(CAREER_ORDER_PREFIX)) {
+      const result = await settleCertificatePayment(orderId);
+      if (result === 'pending' && PAYMENT_SUCCESS_TYPES.has(eventType)) {
+        // Order lookup is behind the event: a non-2xx reply makes Cashfree send it again
+        return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
+      }
+      if (result === 'pending' && PAYMENT_SUCCESS_TYPES.has(eventType)) {
+        // Order lookup is behind the event: a non-2xx reply makes Cashfree send it again
+        return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
+      }
+      return NextResponse.json({ success: true, career: result });
+    }
 
     const order = await Order.findOne({ orderId });
     if (!order) {
