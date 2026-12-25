@@ -12,6 +12,8 @@ import {
 } from '@/lib/transactional-email';
 import Vendor from '@/models/Vendor';
 import { CAREER_ORDER_PREFIX, settleCertificatePayment } from '@/lib/career-payments';
+import { SIMULATOR_ORDER_PREFIX } from '@/lib/simulator-access';
+import { settleSimulatorOrder } from '@/lib/simulator-pay';
 
 type CashfreeWebhookPayload = {
   type?: string;
@@ -90,11 +92,15 @@ export async function POST(req: Request) {
         // Order lookup is behind the event: a non-2xx reply makes Cashfree send it again
         return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
       }
+      return NextResponse.json({ success: true, career: result });
+    }
+
+    if (orderId.startsWith(SIMULATOR_ORDER_PREFIX)) {
+      const result = await settleSimulatorOrder(orderId);
       if (result === 'pending' && PAYMENT_SUCCESS_TYPES.has(eventType)) {
-        // Order lookup is behind the event: a non-2xx reply makes Cashfree send it again
         return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
       }
-      return NextResponse.json({ success: true, career: result });
+      return NextResponse.json({ success: true, simulator: result });
     }
 
     const order = await Order.findOne({ orderId });

@@ -29,8 +29,13 @@ export function middleware(request: NextRequest) {
     ];
     
 
+    // Desktop simulator calls only these APIs, and only from the local app.
+    const simulatorLocal =
+      request.nextUrl.pathname.startsWith('/api/simulator/') &&
+      /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin);
+
     // Check if the origin is allowed
-    const isAllowedOrigin = allowedOrigins.includes(origin);
+    const isAllowedOrigin = allowedOrigins.includes(origin) || simulatorLocal;
 
     // Create response headers
     const headers = {

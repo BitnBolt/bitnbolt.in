@@ -232,6 +232,12 @@ export default function IotKitLanding({ productHref }: Props) {
                   >
                     Buy Now
                   </Link>
+                  <Link
+                    href="/simulator"
+                    className="inline-flex items-center justify-center rounded-full border border-white/25 px-6 py-3 text-sm sm:text-base font-semibold text-white hover:bg-white/10 transition-colors"
+                  >
+                    Download simulator
+                  </Link>
                   <a
                     href="#offer"
                     className="inline-flex items-center justify-center rounded-full border border-white/25 px-6 py-3 text-sm sm:text-base font-semibold text-white hover:bg-white/10 transition-colors"

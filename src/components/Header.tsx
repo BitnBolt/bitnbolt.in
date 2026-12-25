@@ -14,6 +14,7 @@ const desktopNavLinks = [
   { href: '/product', label: 'Shop IoT Products' },
   { href: '/iot-board', label: 'IoT DIY Kit' },
   { href: '/iot-kit', label: 'Kit Offer' },
+  { href: '/simulator', label: 'Simulator' },
   { href: '/firmware', label: 'Firmware' },
   { href: '/pcb', label: 'Custom PCB' },
   { href: '/about', label: 'About' },
@@ -26,6 +27,7 @@ const mobileNavLinks = [
   { href: '/firmware', label: 'Firmware' },
   { href: '/iot-board', label: 'IoT DIY Kit' },
   { href: '/iot-kit', label: 'Kit Offer' },
+  { href: '/simulator', label: 'Simulator' },
   { href: '/about', label: 'About' },
 ] as const;
 

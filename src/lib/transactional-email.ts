@@ -568,6 +568,32 @@ export async function emailAdminOpsAlert(opts: {
   });
 }
 
+export async function emailSimulatorPurchase(opts: {
+  to: string;
+  name?: string;
+  modules: string[];
+  amount: number;
+  orderId: string;
+}) {
+  return send({
+    to: opts.to,
+    name: opts.name,
+    subject: 'Simulator modules unlocked',
+    title: 'Payment received',
+    preview: 'Your IoT Kit Simulator modules are ready',
+    bodyHtml: `
+      <p>Hello ${escapeHtml(opts.name || 'there')},</p>
+      <p>We received <strong>${money(opts.amount)}</strong> for the BitnBolt IoT Kit Simulator.</p>
+      <p>Unlocked: <strong>${escapeHtml(opts.modules.join(', '))}</strong></p>
+      <p>Payment reference: ${escapeHtml(opts.orderId)}</p>
+      <p>Open the simulator and sign in with this BitnBolt account to use them.</p>
+    `,
+    ctaLabel: 'Download the simulator',
+    ctaUrl: `${customerBase()}/simulator`,
+    tags: ['simulator', 'purchase'],
+  });
+}
+
 /** Resolve customer email from order userId populate or shipping. */
 export function pickCustomerEmail(order: {
   shippingAddress?: { fullName?: string };

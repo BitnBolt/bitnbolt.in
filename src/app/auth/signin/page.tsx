@@ -7,11 +7,16 @@ import SignInButton from "@/components/SignInButton"
 import Link from "next/link"
 import Image from "next/image"
 
-export default async function SignInPage() {
+export default async function SignInPage({
+    searchParams,
+}: {
+    searchParams: Promise<{ callbackUrl?: string }>
+}) {
     const session = await getServerSession(authOptions)
+    const callbackUrl = (await searchParams).callbackUrl
 
     if (session) {
-        redirect("/")
+        redirect(callbackUrl?.startsWith("/") && !callbackUrl.startsWith("//") ? callbackUrl : "/")
     }
 
     return (
