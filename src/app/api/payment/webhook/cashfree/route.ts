@@ -14,6 +14,7 @@ import Vendor from '@/models/Vendor';
 import { CAREER_ORDER_PREFIX, settleCertificatePayment } from '@/lib/career-payments';
 import { SIMULATOR_ORDER_PREFIX } from '@/lib/simulator-access';
 import { settleSimulatorOrder } from '@/lib/simulator-pay';
+import { PRINT3D_ORDER_PREFIX, settlePrint3dPayment } from '@/lib/print3d-pay';
 
 type CashfreeWebhookPayload = {
   type?: string;
@@ -93,6 +94,14 @@ export async function POST(req: Request) {
         return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
       }
       return NextResponse.json({ success: true, career: result });
+    }
+
+    if (orderId.startsWith(PRINT3D_ORDER_PREFIX)) {
+      const result = await settlePrint3dPayment(orderId);
+      if (result === 'pending' && PAYMENT_SUCCESS_TYPES.has(eventType)) {
+        return NextResponse.json({ message: 'Order not settled yet' }, { status: 503 });
+      }
+      return NextResponse.json({ success: true, print3d: result });
     }
 
     if (orderId.startsWith(SIMULATOR_ORDER_PREFIX)) {

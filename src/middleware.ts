@@ -20,6 +20,7 @@ export function middleware(request: NextRequest) {
       'https://bitnbolt.in',
       'https://www.bitnbolt.in',
       'https://career.bitnbolt.in',
+      'https://print3d.bitnbolt.in',
       // Staging / preview hosts
       'https://staging.bitnbolt.in',
       'https://staging-admin.bitnbolt.in',
