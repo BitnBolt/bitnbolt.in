@@ -1,5 +1,7 @@
 import jwt from 'jsonwebtoken';
+import { getServerSession } from 'next-auth';
 import { NextRequest, NextResponse } from 'next/server';
+import { authOptions } from '@/lib/auth';
 import { getJwtSecret } from '@/lib/jwt-secret';
 import CareerProfile from '@/models/CareerProfile';
 import User from '@/models/User';
@@ -43,6 +45,17 @@ export function setCareerCookie(response: NextResponse, token: string, host = ''
 
 export function clearCareerCookie(response: NextResponse, host = '') {
   response.cookies.set(CAREER_TOKEN_COOKIE, '', { ...careerCookieOptions(0, host), maxAge: 0 });
+  const shared = host.endsWith('bitnbolt.in');
+  for (const name of ['next-auth.session-token', '__Secure-next-auth.session-token']) {
+    response.cookies.set(name, '', {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: name.startsWith('__Secure') || shared,
+      maxAge: 0,
+      ...(shared ? { domain: '.bitnbolt.in' } : {}),
+    });
+  }
   return response;
 }
 
@@ -88,6 +101,17 @@ export async function ensureCareerProfile(user: { _id: unknown; email: string; n
 }
 
 export async function requireCareerUser(request: NextRequest) {
+  const session = await getServerSession(authOptions);
+  if (session?.user?.email) {
+    const user = session.user.id
+      ? await User.findById(session.user.id)
+      : await User.findOne({ email: session.user.email.toLowerCase() });
+    if (user) {
+      const profile = await ensureCareerProfile(user);
+      return { user, profile };
+    }
+  }
+
   const token = readCareerToken(request);
   if (!token?.id) return null;
   const user = await User.findById(token.id);

@@ -53,7 +53,8 @@ export default function SignUpForm() {
                 return
             }
 
-            router.push('/')
+            const callbackUrl = new URLSearchParams(window.location.search).get('callbackUrl')
+            router.push(callbackUrl?.startsWith('/') && !callbackUrl.startsWith('//') ? callbackUrl : '/')
             router.refresh()
         } catch {
             setError('Something went wrong')

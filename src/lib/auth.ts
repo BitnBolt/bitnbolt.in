@@ -6,9 +6,29 @@ import bcrypt from "bcryptjs"
 import User from "@/models/User"
 import { getJwtSecret } from "./jwt-secret"
 
+const shareBitnBoltSession =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NEXTAUTH_URL || '').includes('bitnbolt.in');
+
 export const authOptions: NextAuthOptions = {
     debug: process.env.NODE_ENV === 'development',
     secret: getJwtSecret(),
+    ...(shareBitnBoltSession
+        ? {
+            cookies: {
+                sessionToken: {
+                    name: '__Secure-next-auth.session-token',
+                    options: {
+                        httpOnly: true,
+                        sameSite: 'lax' as const,
+                        path: '/',
+                        secure: true,
+                        domain: '.bitnbolt.in',
+                    },
+                },
+            },
+        }
+        : {}),
     providers: [
         GoogleProvider({
             clientId: process.env.GOOGLE_CLIENT_ID!,
